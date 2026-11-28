@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,7 +35,7 @@ type Listener interface {
 	// OnMessage: a new message from someone else in jid (live, not from history).
 	OnMessage(jid string)
 	// OnState: "connected", "synced" (the offline messages are in), "disconnected", "paired", "pair-failed",
-	// "logged-out".
+	// "logged-out"; "chats": the list changed without a message (a chat archived or unarchived on the phone).
 	OnState(s string)
 	// OnReceipt: our messages in jid were delivered or read.
 	OnReceipt(jid string)
@@ -302,11 +303,19 @@ func Chats() string {
 	if s == nil {
 		return "[]"
 	}
-	rows := s.chats(maxChats)
-	for i := range rows {
-		if n := displayName(c, rows[i].JID, rows[i].Name); n != "" {
-			rows[i].Name = n
+	// archived chats stay off the watch, as in WhatsApp's own list
+	rows := []chatRow{}
+	for _, r := range s.chats(maxChats + 24) {
+		if len(rows) == maxChats {
+			break
 		}
+		if archived(c, r.JID) {
+			continue
+		}
+		if n := displayName(c, r.JID, r.Name); n != "" {
+			r.Name = n
+		}
+		rows = append(rows, r)
 	}
 	b, _ := json.Marshal(rows)
 	return string(b)
@@ -418,7 +427,16 @@ func handle(c *whatsmeow.Client, evt any) {
 			reset()
 			state("logged-out")
 		}()
+	case *events.Archive:
+		// the list without it (or with it again); its messages come from now on
+		if l := current(); l != nil && !e.FromFullSync {
+			l.OnState("chats")
+		}
 	case *events.Message:
+		if archived(c, chatOf(c, e.Info.Chat).String()) {
+			// an archived chat isn't synced: nothing kept, nothing on the watch
+			return
+		}
 		if e.Message.GetReactionMessage() != nil {
 			keepMessage(c, e, true)
 			// the open chat's bubbles again, as for a receipt
@@ -533,6 +551,31 @@ func Unwatch() {
 
 // chatOf: the chat's JID as CMFX keys it (a phone number rather than a LID when known), "" for chats not shown
 // (status, broadcast lists, channels).
+// archived: jid (as chatOf gives it) is archived on WhatsApp, as whatsmeow's app state keeps it (under the phone
+// number, or the chat's LID).
+func archived(c *whatsmeow.Client, jid string) bool {
+	if c == nil || c.Store.ChatSettings == nil {
+		return false
+	}
+	j, err := types.ParseJID(jid)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := timeout(5 * time.Second)
+	defer cancel()
+	if s, err := c.Store.ChatSettings.GetChatSettings(ctx, j); err == nil && s.Found {
+		return s.Archived
+	}
+	if j.Server == types.DefaultUserServer && c.Store.LIDs != nil {
+		if lid, err := c.Store.LIDs.GetLIDForPN(ctx, j); err == nil && !lid.IsEmpty() {
+			if s, err := c.Store.ChatSettings.GetChatSettings(ctx, lid); err == nil {
+				return s.Archived
+			}
+		}
+	}
+	return false
+}
+
 func chatOf(c *whatsmeow.Client, j types.JID) types.JID {
 	j = j.ToNonAD()
 	switch j.Server {
@@ -655,7 +698,8 @@ func history(c *whatsmeow.Client, h *waHistorySync.HistorySync) {
 	if h == nil {
 		return
 	}
-	convs := h.GetConversations()
+	// archived chats aren't synced (WhatsApp's own list hides them too)
+	convs := slices.DeleteFunc(h.GetConversations(), func(conv *waHistorySync.Conversation) bool { return conv.GetArchived() })
 	sort.Slice(convs, func(i, j int) bool { return stamp(convs[i]) > stamp(convs[j]) })
 	if len(convs) > historyChats {
 		convs = convs[:historyChats]
