@@ -467,23 +467,28 @@ public enum AtlasScene {
     /// watch's farthest zoom (10 m a pixel) shows ~2.3 km each way of its centre.
     public static let wideZoom = 13
     public static let wideRadii: [Double] = [4500, 4000, 3500, 3000]
+    /// The farthest zoom's (~23 m a pixel, ~6 km each way): zoom 11 tiles, the motorways and main roads, the towns.
+    public static let farZoom = 11
+    public static let farRadii: [Double] = [15000, 12500, 10000, 8000]
 
     /// Zoomed far out: water, parks, the main roads (tertiary and up) and their names, the areas' names (suburbs,
     /// villages, towns); no side streets, paths, railways or places of interest. → (bytes, half side).
+    /// `far`: the farthest zoom's: zoom 11 tiles, motorways and primary roads only, the places' names, simpler lines.
     public static func wideScene(tiles: [(tile: (x: Int, y: Int), features: [Feature])], origin o: LatLon,
-                                 centre: Pt, cap: Int = cap) -> (data: Data, r: Double) {
+                                 centre: Pt, far: Bool = false, cap: Int = cap) -> (data: Data, r: Double) {
         let feats = tiles.flatMap { t in t.features.map { (tile: t.tile, f: $0) } }
-        for (k, r) in wideRadii.enumerated() {
-            let main = items(feats, origin: o, centre: centre, r: r, z: wideZoom).filter {
+        let radii = far ? farRadii : wideRadii
+        for (k, r) in radii.enumerated() {
+            let main = items(feats, origin: o, centre: centre, r: r, z: far ? farZoom : wideZoom).filter {
                 switch $0.kind {
                 case .area: return true
-                case .line, .carrier: return $0.cls <= tertiary
+                case .line, .carrier: return $0.cls <= (far ? primary : tertiary)
                 case .label: return $0.cls == place || $0.cls == waterName
                 }
             }
-            let (data, full) = build(main, cap: cap, tol: 2.5)
-            if !full || k == wideRadii.count - 1 { return (data, r) }
+            let (data, full) = build(main, cap: cap, tol: far ? 6 : 2.5)
+            if !full || k == radii.count - 1 { return (data, r) }
         }
-        return (Data(), wideRadii[0])
+        return (Data(), radii[0])
     }
 }

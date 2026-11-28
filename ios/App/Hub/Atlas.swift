@@ -53,8 +53,8 @@ import WireKit
         switch ask {
         case .ready:
             Task { try? await Hub.shared.send(Self.app, AtlasProto.hello) }
-        case .home(let id, let round, let wide):
-            picture(id) { await self.homeMap(round: round.map { (Double($0.x), Double($0.y)) }, id: id, wide: wide) }
+        case .home(let id, let round, let wide, let far):
+            picture(id) { await self.homeMap(round: round.map { (Double($0.x), Double($0.y)) }, id: id, wide: wide, far: far) }
         case .search(let id, let q):
             if let c = Self.category(of: q) { return find(id) { await self.kind(c, near: $0) } }
             find(id, town: q) { await self.places(q, near: $0) }
@@ -592,8 +592,8 @@ import WireKit
 
     /// Home's map: round where we are (a new frame there; the search's places sent again in it), or round a point
     /// of the frame the watch has moved to (where it looks: searches go round it).
-    /// `wide`: zoomed far out (AtlasScene.wideScene).
-    private func homeMap(round: (Double, Double)?, id: UInt8 = 0, wide: Bool = false) async -> [Data]? {
+    /// `wide`: zoomed far out (AtlasScene.wideScene); `far`: farther still (its far kind).
+    private func homeMap(round: (Double, Double)?, id: UInt8 = 0, wide: Bool = false, far: Bool = false) async -> [Data]? {
         guard let here = await nav.here() else {
             fail("Location is off for CMFX")
             return nil
@@ -618,7 +618,7 @@ import WireKit
             focus = latLon(round)
         }
         let me = xy(here.coordinate)
-        let msgs = await scene(round: round ?? me, me: me, keep: round == nil && !wide, wide: wide)
+        let msgs = await scene(round: round ?? me, me: me, keep: round == nil && !wide, wide: wide, far: far)
         return msgs
     }
 
@@ -629,32 +629,34 @@ import WireKit
     private var built: [String: (data: Data, r: Double)] = [:]
     private var builtOrder: [String] = []
 
-    private func builtKey(_ o: (lat: Double, lon: Double), _ c: (Double, Double), wide: Bool = false) -> String {
-        String(format: "%.5f,%.5f,%d,%d", o.lat, o.lon, Int((c.0 / 25).rounded()), Int((c.1 / 25).rounded())) + (wide ? ",w" : "")
+    private func builtKey(_ o: (lat: Double, lon: Double), _ c: (Double, Double), wide: Bool = false, far: Bool = false) -> String {
+        String(format: "%.5f,%.5f,%d,%d", o.lat, o.lon, Int((c.0 / 25).rounded()), Int((c.1 / 25).rounded()))
+            + (far ? ",f" : wide ? ",w" : "")
     }
 
     /// The scene round `centre` (metres in `frame`); the watch draws the search's pins itself. `wide`: zoomed far out.
     private func scene(round centre: (Double, Double), me: (Double, Double), keep: Bool = false,
-                       wide: Bool = false) async -> [Data]? {
+                       wide: Bool = false, far: Bool = false) async -> [Data]? {
         guard let f = frame else { return nil }
         let o = (lat: f.latitude, lon: f.longitude)
         let id = currentID
-        let key = builtKey(o, centre, wide: wide)
+        let key = builtKey(o, centre, wide: wide, far: far)
         if let b = built[key] {
             builtOrder.removeAll { $0 == key }
             builtOrder.append(key)
             if keep { homes = [(f, b.data, b.r)] + homes.filter { $0.data != b.data }.prefix(7) }
             return AtlasProto.scene(id: id, data: b.data, me: me, centre: centre, r: b.r)
         }
-        let z = wide ? AtlasScene.wideZoom : AtlasScene.zoom
-        let need = AtlasScene.tiles(round: centre, r: wide ? AtlasScene.wideRadii[0] : AtlasScene.radii[0], origin: o, z: z)
+        let z = far ? AtlasScene.farZoom : wide ? AtlasScene.wideZoom : AtlasScene.zoom
+        let need = AtlasScene.tiles(round: centre, r: (far ? AtlasScene.farRadii : wide ? AtlasScene.wideRadii : AtlasScene.radii)[0],
+                                    origin: o, z: z)
         let got: [(tile: (x: Int, y: Int), features: [AtlasScene.Feature])]
         do { got = try await tiles.features(need, z: z) } catch {
             fail("No map here: \(error.localizedDescription)")
             return nil
         }
         let (msgs, data, r) = await Task.detached(priority: .userInitiated) {
-            let (data, r) = wide ? AtlasScene.wideScene(tiles: got, origin: o, centre: centre)
+            let (data, r) = wide ? AtlasScene.wideScene(tiles: got, origin: o, centre: centre, far: far)
                 : AtlasScene.scene(tiles: got, origin: o, centre: centre)
             return (AtlasProto.scene(id: id, data: data, me: me, centre: centre, r: r), data, r)
         }.value
