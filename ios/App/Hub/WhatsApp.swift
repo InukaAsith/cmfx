@@ -510,7 +510,7 @@ private struct WAMsg: Decodable {
     }
 
     /// Connecting, or online and still taking in what WhatsApp held while we were offline ("synced" ends it).
-    private var catchingUp: Bool {
+    private var watchSyncing: Bool {
         let st = WabridgeState()
         return st == "connected" || (st != "synced" && connecting != nil)
     }
@@ -525,7 +525,7 @@ private struct WAMsg: Decodable {
             rows.append(new)
             // the saved chats show at once; while WhatsApp connects and then catches up on what it held while we
             // were offline, the top row says so (the watch's sync bar)
-            if catchingUp {
+            if watchSyncing {
                 var row = ChatsProto.Row(id: Self.info, name: "Syncing...", preview: "Saved chats below")
                 row.status = true
                 rows.append(row)
@@ -535,7 +535,7 @@ private struct WAMsg: Decodable {
                 rows.append(.init(id: ids.id(c.jid), unreadCount: c.unread, name: c.name, preview: c.preview))
             }
             if rows.allSatisfy({ $0.id == Self.info || $0.id == Self.newChat }) {
-                let syncing = catchingUp
+                let syncing = watchSyncing
                 var row = ChatsProto.Row(id: Self.info, name: syncing ? "Syncing..." : "WhatsApp",
                                          preview: syncing ? "Getting your chats" : connection == "disconnected" ? "Offline" : "No chats yet")
                 row.status = syncing
