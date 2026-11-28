@@ -759,7 +759,10 @@ import UIKit
         let margin = min(max(30, loc.horizontalAccuracy * 1.5), 60)
         offCount = off > margin ? offCount + 1 : 0
         if (offCount >= 2 || off > 90), let destination, -reroutedAt.timeIntervalSinceNow > 6 {
+            // in the background: the watch keeps the turn it shows, and gets the new route's turn as soon as it is in
             await reroute(from: loc, to: destination)
+            last = .distantPast
+            await update(loc)
             return
         }
         lastS = s
@@ -829,7 +832,6 @@ import UIKit
         reroutedAt = .now
         offCount = 0
         defer { rerouting = false }
-        try? await Hub.shared.send(target, NavProto.rerouting)
         let p = local(loc.coordinate)
         for (k, line) in alternativeLines.enumerated() {
             let lp = line.map(local)
