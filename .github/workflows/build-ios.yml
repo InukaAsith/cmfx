@@ -56,7 +56,9 @@ jobs:
           CMFX_GOOGLE_CLIENT_ID: ${{ secrets.CMFX_GOOGLE_CLIENT_ID }}
           # the newest cmf-watch-sdk loader release goes in the app (ios/fetch-loader.sh)
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash ios/build.sh
+          # a release tag (v2.0.0) is the app's version; untagged runs keep project.yml's
+          TAG: ${{ inputs.tag }}
+        run: VERSION="${TAG#v}" bash ios/build.sh
       - name: Bundled App Loader
         run: |
           python3 - ios/App/Loader/loader.wp2app ios/App/Loader/loader.json <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"

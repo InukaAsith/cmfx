@@ -1,0 +1,89 @@
+name: Build Android
+
+# CMFX for Android, as TwinDesk builds its APK: a release APK on a runner (Temurin 21), with the App Loader and the
+# watch apps of the newest cmf-watch-sdk releases inside it (android/fetch-watch.sh). On every push to main that
+# touches android/, or by hand with a release tag to attach the APK to. The in-app updater (Update.kt) reads
+# `CMFX-<versionCode>.apk` from this repo's releases.
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', 'ios/WABridge/**', '.github/workflows/build-android.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to put the APK on (e.g. v1.0.0; made as a draft if it isn't there). Empty = run artifact only.
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Signed with the ANDROID_KEYSTORE secret (a base64 keystore, alias androiddebugkey, password android) when it's
+      # there, so updates install over the APK people have. Without it: this runner's own debug key.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No ANDROID_KEYSTORE secret: signed with the runner's debug key"
+          else
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          fi
+
+      - name: Bundled App Loader and watch apps
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash android/fetch-watch.sh
+
+      # WhatsApp's bridge: whatsmeow (ios/WABridge) as an AAR with gomobile, on the runner's NDK
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: ios/WABridge/go.sum
+      - name: WABridge (whatsmeow via gomobile)
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android/wabridge.sh
+
+      - name: Tests
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build
+        working-directory: android
+        env:
+          # Settings › Secrets and variables › Actions; empty: typed in the app instead
+          CMFX_SPOTIFY_CLIENT_ID: ${{ secrets.CMFX_SPOTIFY_CLIENT_ID }}
+          CMFX_GEMINI_KEY: ${{ secrets.CMFX_GEMINI_KEY }}
+          CMFX_GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.CMFX_GOOGLE_ANDROID_CLIENT_ID }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          code=$(( ${{ github.run_number }} + 100 ))
+          # a release tag (v2.0.0) is the version name; untagged runs are 1.0.<code>
+          name="${TAG#v}"; name="${name:-1.0.$code}"
+          ./gradlew --no-daemon assembleRelease -PversionCode=$code -PversionName=$name
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/CMFX-$code.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CMFX-Android
+          path: android/dist/CMFX-*.apk
+
+      - name: Upload to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ inputs.tag }}" >/dev/null 2>&1 || gh release create "${{ inputs.tag }}" --draft --target main --title "${{ inputs.tag }}" --notes "" || true
+          gh release upload "${{ inputs.tag }}" android/dist/CMFX-*.apk --clobber

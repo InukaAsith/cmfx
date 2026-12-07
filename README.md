@@ -1,44 +1,75 @@
 # CMFX
 
-An iPhone companion for the **CMF Watch Pro 2** with the patched app-loader firmware: it runs next to Nothing X, which
-keeps its connection and health sync.
+The phone companion for the **CMF Watch Pro 2** with the patched app-loader firmware, for **iPhone** and
+**Android**. It runs next to Nothing X, which keeps the watch's connection and health sync, and it can run next to
+FMC Companion too.
 
-The watch apps, the app loader and the protocols come from the modified SDK fork,
-**[InukaAsith/cmf-watch-sdk](https://github.com/InukaAsith/cmf-watch-sdk)** (branch `main`; its releases hold the
-watch apps this app bundles and the loader), based on [fmctools/cmf-watch-sdk](https://github.com/fmctools/cmf-watch-sdk).
+CMFX starts from [FMC Companion](https://github.com/fmctools/companion) (watch faces, the app store, firmware and
+App Loader updates, the phone services store apps use) and adds a phone half for a set of watch apps made for it:
+Spotify, YouTube Music, Gemini, Maps, Navigation, Offline Maps, Photos, Mail, Notes, WhatsApp, Browser and Recorder.
+The watch apps, the App Loader and their protocols come from
+**[InukaAsith/cmf-watch-sdk](https://github.com/InukaAsith/cmf-watch-sdk)**, based on
+[fmctools/cmf-watch-sdk](https://github.com/fmctools/cmf-watch-sdk).
 
-- **Faces, Apps, Firmware, phone services**: everything from FMC Companion (watch-face catalogue, app store and
-  installs, loader and firmware updates, calendar, reminders, weather, notifications for watch apps).
-- **Hub**: the phone half of the watch apps:
-  - **Spotify**: now playing with art, play/pause/skip, crown volume, like, playlists, search and play, add to
-    a playlist, Spotify Connect output device. Your own Spotify developer app (PKCE); control needs Premium.
-  - **Gemini**: streamed answers into the watch's chat bubbles, with your own API key.
-  - **Offline Maps**: pick a region, it is built on the phone in the Nothing dark style and saved on the watch.
-  - **Maps**: the map round you drawn by the watch itself from OpenStreetMap data (streets and their names, parks, water, places with pins by kind; zoom and move at once), search with a QWERTY or rotary keyboard, a place's times by car, bike and on foot, the route checked turn by turn, then navigation that buzzes as each turn comes.
-  - **Navigation**: MapKit directions, turn by turn on the watch. Location only while a route is on.
-  - **Photos**: a photo drawn on the round panel.
-  - **Compass**: the iPhone's heading on a turning dial (the watch has no magnetometer).
-- **Look**: TwinDesk's theme engine (Liquid Glass on iOS 26, glass cards, accent swatches with Nothing red,
-  light/dark), TwinDesk's bottom bar.
-- **Battery**: nothing polls. The watch wakes the app over BLE when one of its apps talks; services work only
-  while their watch app is open or while you use them here. No analytics.
+## What it does
+
+**Watch faces, apps, firmware** (from FMC Companion)
+
+- The fmc.tools watch-face catalogue, with your FMC account for likes and your own uploads.
+- The FMC app store: install, update, reorder and remove watch apps, and allow what each may use.
+- The patched firmware and the App Loader, installed and updated from the phone.
+- The phone services store apps use: calendar, reminders, location, weather, notifications, web requests.
+
+**Setup** (Watch tab, and a card on Overview while a step is left)
+
+What a watch still needs for CMFX, in order, each with its button: 1. the patched firmware, 2. the App Loader that
+comes with CMFX, 3. the watch apps that come with CMFX, 4. their updates. It disappears once all four are done.
+
+**The Hub** (Overview and More): the phone half of the watch apps. A page shows only while its app is on the watch.
+
+| Watch app | What the phone does |
+|---|---|
+| **Spotify Control** | Now playing with art, play/pause/skip, crown volume, like, playlists, search, Spotify Connect device. Your own Spotify developer app; control needs Premium. |
+| **Spotify** | Spotify's catalogue and your playlists, each song played on the watch's speaker from YouTube Music. |
+| **YouTube Music** | Search, radio, history and your mixes, streamed to the watch's speaker. Sign in to YouTube for VPNs and your account. |
+| **Recorder** | Recordings from the watch's microphone, kept on the phone with their words; played back on the watch. |
+| **Gemini** | Streamed answers in chat bubbles, with your own API key; model and thinking level to pick. |
+| **Maps** | A map the watch draws from OpenStreetMap data: search, places by kind, routes by car, bike and on foot, turn by turn. |
+| **Navigation** | Turn by turn on the watch from a route planned in CMFX. On Android it can also follow **Google Maps'** own navigation. |
+| **Offline Maps** | Pick an area; it is cut from OpenStreetMap and saved on the watch, which then needs no phone. |
+| **Photos** | Your newest photos as a grid and full screen on the round panel. |
+| **Mail** | Gmail (Google sign-in) or any IMAP mailbox: the newest emails, read, reply, archive, a buzz on new mail. |
+| **Notes** | Notes, to-do lists and reminders, written on the watch or in CMFX. |
+| **WhatsApp** | CMFX as a linked device (like WhatsApp Web): chats, replies, reactions, voice notes both ways, stickers and photos. |
+| **Browser** | The web on the watch: a reader view and a page view, Google or a private search; sign in to sites in CMFX. |
+| **Watch Replies** (Android) | The FMC store's Watch Replies app, answered from your chat apps' notifications. |
+
+**Battery**: nothing polls. A service works only while its watch app is open, or while you use it in CMFX.
+WhatsApp is online only while its watch app is open.
+
+**Privacy**: no analytics, no accounts of ours. Keys, tokens and passwords stay on the phone, encrypted.
+See [PRIVACY.md](PRIVACY.md).
 
 ## Install
 
-### What you need
+You need a **CMF Watch Pro 2** paired with **Nothing X** (keep Nothing X: it does pairing and health sync).
 
-- An iPhone on **iOS 17 or later**.
-- A **CMF Watch Pro 2**, paired with **Nothing X** (keep Nothing X: it still does pairing and health sync).
-- A computer (Mac or Windows) once, to set up a sideloading tool, and a free **Apple ID**.
+### Android (12 or later)
 
-### 1. Get the IPA
+1. Download **`CMFX-<n>.apk`** from the [latest release](../../releases/latest) and open it. Allow installs from
+   your browser or files app when Android asks.
+2. Open CMFX and allow **Bluetooth**. **Settings › Watch services** keeps the watch apps' phone half running.
+3. For Watch Replies and Google Maps' turns: **notification access**. A sideloaded APK first needs **App info › ⋮ ›
+   Allow restricted settings**.
 
-Download **`CMFX.ipa`** from the [latest release](../../releases/latest), or from the newest
-[Build iOS](../../actions/workflows/build-ios.yml) run (Artifacts › CMFX-iOS, a zip with the IPA in it).
+Updates come inside the app from this repository's releases.
 
-The IPA is unsigned. Your sideloading tool signs it with your Apple ID as it installs it.
+### iPhone (iOS 17 or later)
 
-### 2. Sideload it (pick one tool)
+Download **`CMFX.ipa`** from the [latest release](../../releases/latest). The IPA is unsigned: a sideloading tool
+signs it with your free Apple ID as it installs it.
+
+#### Sideload it (pick one tool)
 
 **AltStore** (Mac or Windows):
 
@@ -66,15 +97,17 @@ With a free Apple ID an app stays signed for **7 days**, and at most 3 sideloade
 SideStore refresh CMFX by themselves when they can (AltServer running on the same Wi-Fi for AltStore). If CMFX stops
 opening, refresh it in **My Apps**. Your settings stay.
 
-### 3. First launch
+## First launch
 
 1. Open CMFX. Allow **Bluetooth** (needed) and **notifications** (watch apps ask through them).
-2. **Watch** tab › **Connect**. CMFX finds the watch Nothing X is connected to and reads its firmware.
-3. Location, Calendars, Reminders and Photos are asked for only when you turn on something that needs them.
+2. **Watch** tab: CMFX finds the watch Nothing X is connected to and reads it.
+3. Follow **Setup** on the Watch tab: firmware, App Loader, apps, updates. Keep the watch on its **watch face** while
+   apps install, and **close Nothing X** while the firmware goes out.
+4. Location, Calendars, Reminders, Photos and the microphone are asked for only when something needs them.
 
-### 4. The patched firmware
+### Firmware by hand
 
-The watch needs the app-loader firmware once. **Watch › Firmware & App Loader**:
+Setup's first step opens **Watch › Firmware & App Loader**:
 
 - **From fmc.tools**: **Check for updates**, then **Install** (or **Update**). It is about 57 MB.
 - **From a file**: **Install firmware from a file…** and pick an OTA image for the CMF Watch Pro 2 (the patched
@@ -85,22 +118,29 @@ Before you start: charge the watch, keep the phone next to it, and **close Nothi
 open until it says the firmware was sent. The watch then installs it and restarts by itself, which takes a few minutes.
 If Nothing X can't see the watch afterwards, forget the watch in iOS Bluetooth settings and add it again in Nothing X.
 
-### 5. The App Loader
+### FMC account
 
-On the same page, **App Loader › Install**. It's the one bundled with this CMFX build. The watch must be on its
-**watch face** (not in an app or the Apps menu). Apps you already installed stay installed.
+**More › FMC account › Sign in** with your fmc.tools account (email, or Google/GitHub where offered) for watch faces
+on your watch and your uploads. CMFX works without it.
 
-### 6. The watch apps
+### Next to FMC Companion
 
-**Watch › Apps**. The top section, **Bundled with CMFX**, has every app made for CMFX, inside the IPA, so no store or
-download is needed: Browser, Compass, Gemini, Mail, Maps, Navigation, Notes, Offline Maps, Photos, Speaker, Spotify,
-Spotify Control, WhatsApp, YouTube Music.
+CMFX and FMC Companion can both be installed. Both hear the watch, and only one may answer the watch apps'
+service requests (weather, calendar, notifications, web), or the watch gets two answers:
 
-- **Install all** puts every missing or older one on the watch, or tap **Install** or **Update** on one.
-- **All** lists the FMC store's apps (Calendar, Reminders, Weather …) with **Get**.
-- On the watch, open them from the Apps menu. Reorder them with **Edit** on the **Installed** list.
+- **Android**: when FMC Companion is installed, CMFX leaves those requests to it by itself (**Settings › FMC
+  Companion** to change it).
+- **iPhone**: turn on **Settings › FMC Companion answers the watch apps** if FMC Companion runs on the same iPhone.
 
-### 7. Permissions (Calendar, Reminders, Location …)
+CMFX always keeps its own apps (the Hub and Watch Replies).
+
+### The CMFX apps in the FMC store
+
+The watch apps are also in the FMC store, named **CMFX Notes**, **CMFX Maps** and so on (the store has its own
+Notes and Maps). They need CMFX on the phone. The store's App Loader is older than the one in CMFX, so a few things
+(Photos, Offline Maps files, voice typing) work only with the App Loader from CMFX's Setup.
+
+### Permissions (Calendar, Reminders, Location …)
 
 Store apps such as Calendar and Reminders read your phone's data through CMFX. Open **Watch › Apps ›** the app:
 
@@ -110,37 +150,38 @@ Store apps such as Calendar and Reminders read your phone's data through CMFX. O
 - An app that asks for something you haven't answered sends a notification "‹app› wants …": tap it to answer.
 - If iOS permission is off, the row says **Off in iOS Settings**: **Settings › CMFX** and turn it on.
 
-### 8. The Hub (phone side of the watch apps)
-
-Each service runs only while its app is open on the watch, or while you use it in CMFX.
-
-- **Spotify**: your own Spotify developer app's Client ID (Premium needed for control).
-- **Gemini**: your own API key.
-- **Maps / Navigation**: allow Location (**Always** keeps turns coming with the phone locked). The map turns with the
-  phone's compass when you stand still, and a red **N** on its rim shows north. If no update comes for 12 s, the
-  watch says **No update · retrying** and asks the phone again every 5 s until it answers.
-- **Compass**: the watch has no magnetometer, so Compass shows **where the iPhone points**. Hold the iPhone flat and
-  in line with your arm. Allow Location for true north (else magnetic north). It buzzes as north passes the top mark.
-
-### Troubleshooting
+## Troubleshooting
 
 | What you see | What to do |
 |---|---|
-| "Close Nothing X first" | Swipe Nothing X away in the app switcher, then try again |
+| "Close Nothing X first" | Swipe Nothing X away, then try again |
 | An install says the app or Apps menu is open | Go back to the watch face, then try again |
-| The watch isn't found | Bluetooth on, the watch close by and connected in Nothing X; pull to refresh on the Watch tab |
-| A watch app says "Waiting for iPhone" | Open CMFX once; keep Bluetooth on. iOS wakes CMFX when the watch app talks |
-| CMFX won't open after a week | Refresh it in AltStore / SideStore (the 7-day free signing ran out) |
+| The watch isn't found | Bluetooth on, the watch close by and connected in Nothing X; check again on the Watch tab |
+| A watch app waits for the phone | Open CMFX once; keep Bluetooth on (Android: Settings › Watch services on) |
+| Weather or calendar on the watch answer twice or not at all | Check the FMC Companion switch in Settings |
+| CMFX (iPhone) won't open after a week | Refresh it in AltStore / SideStore (free signing lasts 7 days) |
 
 ## Build
 
 ```bash
+# iPhone
 brew install xcodegen
-ios/build.sh                       # → ios/dist/CMFX.ipa, unsigned
-(cd ios/HubKit && swift test)      # the watch protocols, byte for byte against cmf-watch-sdk's hosts
+ios/fetch-loader.sh && ios/fetch-apps.sh   # the bundled App Loader and watch apps
+ios/build.sh                               # → ios/dist/CMFX.ipa, unsigned
+(cd ios/HubKit && swift test)              # the watch protocols, byte for byte against cmf-watch-sdk's hosts
+
+# Android
+cd android
+./fetch-watch.sh                           # the bundled loader and watch apps (GH_REPO=InukaAsith/cmf-watch-sdk)
+./gradlew testDebugUnitTest assembleDebug
 ```
+
+WhatsApp's bridge (whatsmeow, `ios/WABridge`) is built by CI: gomobile for iOS, and `android/wabridge.sh` for
+Android (it needs the Android NDK). A local Android build without it shows WhatsApp as not in the build.
+Android uses Gradle 9.8.1 and AGP 9.4.1 on the JDK at hand (17 to 27).
 
 ## Licence
 
 GPL-3.0 (see LICENSE). Contains code from FMC Companion (MIT, THIRD_PARTY_FMC_LICENSE) and TwinDesk (GPL-3.0).
-Map data © OpenStreetMap contributors.
+WhatsApp support uses whatsmeow (MPL-2.0); CMFX is an unofficial WhatsApp client, which WhatsApp's terms don't allow:
+use it at your own risk. Map data © OpenStreetMap contributors.
