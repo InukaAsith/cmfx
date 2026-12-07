@@ -2,19 +2,24 @@ import EventKit
 import Foundation
 import HubKit
 
-// The watch's Notes app (the chats app in notes mode, cmf-watch-sdk sdk/examples/notes; hosts/inboxhost.py is the
+// The watch's Notes app (the chats app in notes mode, cmf-watch-sdk sdk/examples/notepad; hosts/inboxhost.py is the
 // reference): CMFX's own notes (a JSON file in Application Support; no iCloud, a sideloaded app has no
 // entitlement for it) and Apple Reminders (EventKit). The watch's buttons: + starts a note (what is typed first is
 // its title), the ticked box a to-do list (a new Reminders list, its title typed first; what follows its to-dos),
 // the clock a reminder (into the default list; a time said in it, "at 5pm", "tomorrow 9am", sets its alert);
 // each note is a row, shown as a page of lines; each reminder list is a row whose reminders tick with a tap.
 // Typing adds a line or a reminder; the watch shows nothing typed until the phone sends it back (`A`).
+// Notes made on the watch's + are its own (kept there, written with no phone): they come here as they are made
+// (`w`, kept with `watch` set), the watch's deletions with them (`z`); the ones it keeps (`j`) go back as they are
+// here, edits on the phone included, and are left out of the list it gets (it lists them itself).
 
 struct Note: Codable, Identifiable, Equatable {
     var id = UUID()
     var title: String
     var lines: [String]
     var modified = Date.now
+    /// Made on the watch's Notes: its uid there (the watch keeps it, cmf-watch-sdk chats/src/own.rs).
+    var watch: UInt16?
 }
 
 /// The notes, newest first, saved on each change.
@@ -34,9 +39,11 @@ struct Note: Codable, Identifiable, Equatable {
 
     func note(_ id: UUID) -> Note? { notes.first { $0.id == id } }
 
+    func note(watch uid: UInt16) -> Note? { notes.first { $0.watch == uid } }
+
     @discardableResult
-    func add(title: String, lines: [String] = []) -> Note {
-        let n = Note(title: title, lines: lines)
+    func add(title: String, lines: [String] = [], watch: UInt16? = nil) -> Note {
+        let n = Note(title: title, lines: lines, watch: watch)
         notes.insert(n, at: 0)
         save()
         return n
@@ -77,7 +84,11 @@ struct Note: Codable, Identifiable, Equatable {
     var allowed: Bool { access == .fullAccess }
 
     private var events = EKEventStore()
-    private var ids = ChatsProto.Ids(first: 4)
+    /// (ids from 0xBF up are the watch's own rows)
+    private var ids = ChatsProto.Ids(first: 4, last: 0xBE)
+    /// The watch's notes it keeps (`j`): left out of its list, it shows them itself. nil till it says: none of
+    /// them listed.
+    private var watchHas: Set<UInt16>?
     /// The open chat, and the reminders it shows by message idx.
     private var open: UInt8?
     private var shown: [EKReminder] = []
@@ -138,7 +149,45 @@ struct Note: Codable, Identifiable, Equatable {
             tab = min(max(t, 0), 2)
             await sendList()
         case .send(let id, let text): await send(id, text)
+        case .ownItem(let uid, let k, let text): await ownItem(uid, k, text)
+        case .ownDelete(let uid):
+            if let n = store.note(watch: uid) { store.delete(n.id) }
+            await out([ChatsProto.ownGone(uid)])
+        case .ownHave(let uids):
+            // each as kept here (edited on the phone, maybe), or gone; the rest are the phone's notes again
+            watchHas = Set(uids)
+            var msgs: [Data] = []
+            for uid in uids {
+                if let n = store.note(watch: uid) {
+                    msgs += ChatsProto.ownNote(uid, title: n.title, lines: n.lines)
+                } else {
+                    msgs.append(ChatsProto.ownGone(uid))
+                }
+            }
+            await out(msgs)
+            await sendList()
         }
+    }
+
+    /// Item k of the watch's note uid: its title (a new note, or renamed) or a line. Sent again when an answer was
+    /// lost: a line already here (the same text in its place) is not added twice. A line for a note not here was
+    /// deleted on the phone: gone on the watch too.
+    private func ownItem(_ uid: UInt16, _ k: Int, _ text: String) async {
+        if k == 0 {
+            if var n = store.note(watch: uid) {
+                n.title = text
+                store.update(n)
+            } else {
+                store.add(title: text, watch: uid)
+            }
+            return await out([ChatsProto.ownAck(uid, 0)])
+        }
+        guard var n = store.note(watch: uid) else { return await out([ChatsProto.ownGone(uid)]) }
+        if !(k - 1 < n.lines.count && n.lines[k - 1] == text) {
+            n.lines.append(text)
+            store.update(n)
+        }
+        await out([ChatsProto.ownAck(uid, k)])
     }
 
     /// A row held and its deletion confirmed on the watch: a note, a to-do list (with its reminders), a reminder.
@@ -186,7 +235,7 @@ struct Note: Codable, Identifiable, Equatable {
             ? await fetch(events.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) : []
         switch tab {
         case 0:
-            for n in store.notes {
+            for n in store.notes where n.watch.map({ watchHas?.contains($0) == false }) ?? true {
                 rows.append(.init(id: ids.id("note:" + n.id.uuidString), name: n.title.isEmpty ? "Untitled" : n.title,
                                   preview: n.lines.first { !$0.isEmpty } ?? "No text yet"))
             }

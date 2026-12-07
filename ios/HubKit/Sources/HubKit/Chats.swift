@@ -196,7 +196,23 @@ public enum ChatsProto {
         case delete(Int, everyone: Bool)
         /// Notes, Gemini: a list row held and its deletion confirmed on the watch
         case remove(UInt8)
+        /// Notes: its own notes, made on the watch and kept there (cmf-watch-sdk chats/src/own.rs): item k of note
+        /// uid (0 its title, then its lines); the watch deleted it; the ones it keeps
+        case ownItem(uid: UInt16, k: Int, String), ownDelete(UInt16), ownHave([UInt16])
     }
+
+    /// Notes' answers about the watch's notes: it has item k; there is no such note (deleted here).
+    public static func ownAck(_ uid: UInt16, _ k: Int) -> Data { Data([UInt8(ascii: "a")]) + le(uid) + Data([UInt8(k & 0xFF)]) }
+    public static func ownGone(_ uid: UInt16) -> Data { Data([UInt8(ascii: "x")]) + le(uid) }
+
+    /// A watch note as kept here: `U uid title`, `V uid line` each, `u uid`.
+    public static func ownNote(_ uid: UInt16, title: String, lines: [String]) -> [Data] {
+        [Data([UInt8(ascii: "U")]) + le(uid) + utf8(title, Self.text, emoji: true)]
+            + lines.map { Data([UInt8(ascii: "V")]) + le(uid) + utf8($0, Self.text, emoji: true) }
+            + [Data([UInt8(ascii: "u")]) + le(uid)]
+    }
+
+    static func le(_ v: UInt16) -> Data { Data([UInt8(v & 0xFF), UInt8(v >> 8)]) }
 
     /// A voice note's kind (its text the length, "0:12").
     public static let voice: UInt8 = 5
@@ -282,6 +298,11 @@ public enum ChatsProto {
         case (UInt8(ascii: "y"), 2): return .replyTo(b[1] == 255 ? nil : Int(b[1]))
         case (UInt8(ascii: "d"), 3): return .delete(Int(b[1]), everyone: b[2] != 0)
         case (UInt8(ascii: "D"), 2): return .remove(b[1])
+        case (UInt8(ascii: "w"), 4...):
+            return .ownItem(uid: UInt16(b[1]) | UInt16(b[2]) << 8, k: Int(b[3]), String(decoding: b.dropFirst(4), as: UTF8.self))
+        case (UInt8(ascii: "z"), 3): return .ownDelete(UInt16(b[1]) | UInt16(b[2]) << 8)
+        case (UInt8(ascii: "j"), let n) where n % 2 == 1:
+            return .ownHave(stride(from: 1, to: n, by: 2).map { UInt16(b[$0]) | UInt16(b[$0 + 1]) << 8 })
         case (UInt8(ascii: "s"), 3...):
             let t = String(decoding: b.dropFirst(2), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : .send(b[1], t)
@@ -297,20 +318,21 @@ public enum ChatsProto {
     /// The phone's ids for the watch (a u8 each) ↔ its own keys (a Gmail thread, a note). An id stays with its key;
     /// when they run out, the table starts again.
     public struct Ids: Sendable {
-        let first: UInt8
+        let first: UInt8, last: UInt8
         var byKey: [String: UInt8] = [:]
         var byId: [UInt8: String] = [:]
         var next: UInt8
 
-        public init(first: UInt8 = 1) { self.first = first; next = first }
+        /// Ids from `first` to `last` (Notes keeps the ones above for the watch's own rows).
+        public init(first: UInt8 = 1, last: UInt8 = 255) { self.first = first; self.last = last; next = first }
 
         public mutating func id(_ key: String) -> UInt8 {
             if let i = byKey[key] { return i }
-            if byId.count >= 256 - Int(first) { byKey.removeAll(); byId.removeAll(); next = first }
-            while byId[next] != nil { next = next == 255 ? first : next + 1 }
+            if byId.count >= Int(last) - Int(first) + 1 { byKey.removeAll(); byId.removeAll(); next = first }
+            while byId[next] != nil { next = next == last ? first : next + 1 }
             let i = next
             byKey[key] = i; byId[i] = key
-            next = i == 255 ? first : i + 1
+            next = i == last ? first : i + 1
             return i
         }
 

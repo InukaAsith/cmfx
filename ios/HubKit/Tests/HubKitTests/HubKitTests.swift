@@ -35,6 +35,15 @@ import HubKit
     #expect(abs(lat - 6.9271) < 1e-7 && abs(lon - 79.8612) < 1e-7 && alt == 10 && sats == 8)
     #expect(AtlasProto.parse(Data("y".utf8)) == .watchGPSOff)
     #expect(AtlasProto.parse(Data("Y".utf8)) == .watchLooking)
+    // Notes' own notes (chats/src/own.rs): item, delete, the ones the watch keeps; the answers
+    #expect(ChatsProto.parse(Data([0x77, 2, 1, 1]) + Data("milk".utf8)) == .ownItem(uid: 0x102, k: 1, "milk"))
+    #expect(ChatsProto.parse(Data([0x7A, 2, 1])) == .ownDelete(0x102))
+    #expect(ChatsProto.parse(Data([0x6A, 1, 0, 2, 1])) == .ownHave([1, 0x102]))
+    #expect(ChatsProto.parse(Data([0x6A])) == .ownHave([]))
+    #expect(ChatsProto.ownAck(0x102, 3) == Data([0x61, 2, 1, 3]))
+    #expect(ChatsProto.ownNote(1, title: "T", lines: ["a"]) == [Data([0x55, 1, 0, 0x54]), Data([0x56, 1, 0, 0x61]), Data([0x75, 1, 0])])
+    var ids = ChatsProto.Ids(first: 4, last: 5)
+    #expect([ids.id("a"), ids.id("b"), ids.id("c")] == [4, 5, 4])
     // a scene kept ahead (atlas keep.rs): 9 bytes, the last 1
     #expect(AtlasProto.parse(Data([0x48, 7, 0, 0xBF, 0xF5, 0x41, 0x0A, 0, 1])) == .fetch(id: 7, x: -2625, y: 2625))
     #expect(AtlasProto.parse(Data([0x48, 7, 0, 0, 0, 0, 0, 0, 2])) == nil)

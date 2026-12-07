@@ -68,7 +68,7 @@ import UIKit
             if current == id { current = nil }
             save()
             send(list())
-        case .tap, .credit, .stop, .filter, .react, .replyTo, .delete: break
+        case .tap, .credit, .stop, .filter, .react, .replyTo, .delete, .ownItem, .ownDelete, .ownHave: break
         }
     }
 
