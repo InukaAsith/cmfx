@@ -136,9 +136,10 @@ CMFX always keeps its own apps (the Hub and Watch Replies).
 
 ### The CMFX apps in the FMC store
 
-The watch apps are also in the FMC store, as **cmfx-notes**, **cmfx-maps** and so on (the store has its own
-Notes and Maps). They need CMFX on the phone. The store's App Loader is older than the one in CMFX, so a few things
-(Photos, Offline Maps files, voice typing) work only with the App Loader from CMFX's Setup.
+The watch apps are also in the FMC store, as **cmfx-notes**, **cmfx-maps** and so on, built for the store's SDK
+and App Loader, which are older than CMFX's: some things (dragging lists and maps, the status bar, bigger map caches)
+are left out there. They need CMFX on the phone. CMFX comes with the full, newer builds: **Setup** puts them in place
+of the store ones, and CMFX's app list doesn't offer the store builds.
 
 ### Permissions (Calendar, Reminders, Location …)
 
