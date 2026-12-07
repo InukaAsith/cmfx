@@ -191,7 +191,8 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
               let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
         loaded = true
         var byKey: [String: Listing] = [:], all: [Listing] = []
-        for r in page.items {
+        // the store's cmfx-* builds are cut down for its older SDK: CMFX installs its own full ones (Setup) instead
+        for r in page.items where Hub.storeNames[r.slug] == nil {
             // ponytail: SVG icons have no image decoder here, those apps keep the letter tile
             let files = Account.base.appending(path: "api/files/\(r.collectionId)/\(r.id)")
             let icon = r.icon.isEmpty || r.icon.hasSuffix(".svg") ? nil : files.appending(path: r.icon)
@@ -858,6 +859,11 @@ struct HeadersView: View {
         progress[app.name] = 0
         defer { progress[app.name] = nil }
         do {
+            // the FMC store's build of this app (cmfx-notes for Notes …, cut down for the store's older SDK): ours,
+            // the full one, takes its place
+            if let store = watch.loader?.apps.first(where: { $0.value.name != app.name && Hub.canonical($0.value.name) == app.name }) {
+                try await FirmwareModel.remove(slot: store.key)
+            }
             try await FirmwareModel.install(app.package) { p in Task { @MainActor in self.progress[app.name] = p } }
             DevLog.shared.log("\(app.name) installed (bundled v\(app.header.version))")
         } catch InstallError.busy {

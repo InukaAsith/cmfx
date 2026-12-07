@@ -37,6 +37,7 @@ import tools.fmc.companion.wire.LoaderState
 import tools.fmc.companion.wire.PackageHeader
 import tools.fmc.companion.wire.install
 import tools.fmc.companion.wire.parseHeader
+import tools.fmc.companion.wire.remove
 
 // What came inside this build of CMFX (iOS: BundledLoader in Firmware.swift, BundledApps in Apps.swift): the App
 // Loader and the watch apps from the newest cmf-watch-sdk releases, put in assets/watch/ by android/fetch-watch.sh.
@@ -93,7 +94,13 @@ object BundledApps {
         if (progress.containsKey(app.name)) return
         progress[app.name] = 0.0
         try {
-            kRun(context, model) { install(it, app.pkg) { p -> progress[app.name] = p } }
+            // the FMC store's build of this app (cmfx-notes for Notes …, cut down for the store's older SDK): ours,
+            // the full one, takes its place
+            val store = model.loader?.apps?.entries?.firstOrNull { (_, h) -> h.name != app.name && tools.fmc.companion.hub.Hub.canonical(h.name) == app.name }
+            kRun(context, model) { s ->
+                if (store != null) remove(s, store.key)
+                install(s, app.pkg) { p -> progress[app.name] = p }
+            }
             DevLog.log(context, "${app.name} installed (bundled v${app.header.version})")
         } catch (e: CancellationException) {
             throw e

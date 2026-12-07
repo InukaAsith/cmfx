@@ -147,7 +147,8 @@ object StoreApps {
         val body = runCatching {
             http("GET", "$FMC/api/collections/apps/records?filter=$filter&perPage=200&fields=id,collectionId,slug,name,icon,package,summary,description,author,version,abi,source,downloads,screenshots")
         }.getOrNull() ?: return
-        byKey = parse(body)
+        // the store's cmfx-* builds are cut down for its older SDK: CMFX installs its own full ones (Setup) instead
+        byKey = parse(body).filterValues { it.slug !in tools.fmc.companion.hub.Hub.storeNames }
         loaded = true
         // ponytail: one 64-byte request per store app, a few dozen at most; a version field with the header's u32 on
         // the store record would make this one request
