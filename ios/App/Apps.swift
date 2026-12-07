@@ -24,7 +24,9 @@ struct WatchApp: Identifiable {
 
     /// The store's build when it's newer than the one on the watch.
     @MainActor var update: PackageHeader? {
-        guard let header, let latest = StoreApps.shared.latest(name), latest.version > header.version else { return nil }
+        // our bundled build of a store app's name gets its updates from CMFX, never the store's
+        guard let header, !BundledApps.isOurs(header), let latest = StoreApps.shared.latest(name),
+              latest.version > header.version else { return nil }
         return latest
     }
 
@@ -41,7 +43,7 @@ struct WatchApp: Identifiable {
         let installed = (loader?.apps ?? [:]).map { (slot: $0.key, header: $0.value) }
         let store = StoreApps.shared
         let listed = store.all.map { l in
-            if let on = installed.first(where: { store.listing($0.header.name)?.slug == l.slug }) {
+            if let on = installed.first(where: { !BundledApps.isOurs($0.header) && store.listing($0.header.name)?.slug == l.slug }) {
                 WatchApp(name: on.header.name, header: on.header, slot: on.slot)
             } else {
                 WatchApp(name: l.slug, header: nil, slot: nil)
@@ -189,10 +191,7 @@ func versionText(_ v: UInt32) -> String { v >= 1024 ? "\(v >> 20).\(v >> 10 & 10
               let page = try? JSONDecoder().decode(Page.self, from: data) else { return }
         loaded = true
         var byKey: [String: Listing] = [:], all: [Listing] = []
-        // the apps bundled with CMFX keep their names: a store app named like one (fmc.tools has a "notes") is left
-        // out, else the bundled one would take its listing, icon and "updates" (the watch knows an app by name only)
-        let bundled = Set(BundledApps.shared.all.map { $0.name.lowercased() })
-        for r in page.items where !bundled.contains(r.slug.lowercased()) && !bundled.contains(r.name.lowercased()) {
+        for r in page.items {
             // ponytail: SVG icons have no image decoder here, those apps keep the letter tile
             let files = Account.base.appending(path: "api/files/\(r.collectionId)/\(r.id)")
             let icon = r.icon.isEmpty || r.icon.hasSuffix(".svg") ? nil : files.appending(path: r.icon)
@@ -843,10 +842,15 @@ struct HeadersView: View {
 
     enum State { case missing, older, current }
 
+    /// A package on the watch is our bundled build, not a store app of the same name (fmc.tools has a "Notes" too;
+    /// the watch knows an app by name only): ours count 1, 2, …, store builds are MAJOR.MINOR.PATCH (≥ 1024).
+    static func isOurs(_ h: PackageHeader) -> Bool { h.version < 1024 && shared.all.contains { $0.name == h.name } }
+
     func state(_ app: App, _ loader: LoaderState?) -> State {
         guard let on = loader?.apps.values.first(where: { $0.name == app.name }) else { return .missing }
-        // a store build of the same name (its version MAJOR.MINOR.PATCH, ≥ 1024; ours count 1, 2, …) is replaced
-        return on.version < app.header.version || on.version >= 1024 ? .older : .current
+        // a store build of the same name is another app: Install puts ours over it
+        if !BundledApps.isOurs(on) { return .missing }
+        return on.version < app.header.version ? .older : .current
     }
 
     func install(_ app: App, _ watch: WatchModel) async {
