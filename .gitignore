@@ -7,3 +7,11 @@ ios/*.xcodeproj/
 ios/WABridge/WABridge.xcframework/
 ios/App/Loader/
 ios/App/WatchApps/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+android/keystore.properties
+*.jks
+android/app/src/main/assets/watch/

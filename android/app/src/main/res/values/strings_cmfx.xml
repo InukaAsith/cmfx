@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CMFX's own strings (the rest come from FMC Companion). -->
+<resources>
+    <string name="not_in_build">Not in this build</string>
+    <string name="bundled_busy">%1$s or the Apps menu is open on the watch. Go back to the watch face, then try again.</string>
+    <string name="bundled_no_slot">All %1$d app slots on the watch are taken. Delete an app first.</string>
+    <string name="bundled_failed">Couldn\'t install %1$s: %2$s</string>
+    <string name="installing_app">Installing %1$s…</string>
+    <string name="install_n">Install %1$d</string>
+    <string name="update_n">Update %1$d</string>
+
+    <string name="bundled_with_cmfx">Bundled with CMFX</string>
+    <string name="bundled_needs_loader">Install the App Loader first: Watch tab › Setup.</string>
+    <string name="bundled_footer">The watch apps made for CMFX, in this build. Keep the watch on its watch face while they install; each takes up to a minute.</string>
+    <string name="version_n">Version %1$s</string>
+    <string name="install_all">Install all (%1$d)</string>
+
+    <string name="setup">Setup</string>
+    <string name="setup_footer">What this watch still needs for CMFX, in order. Keep the watch on its watch face and next to the phone while each step runs.</string>
+    <string name="setup_firmware">Install the patched firmware</string>
+    <string name="setup_firmware_detail">The watch runs the stock firmware, which can\'t run watch apps. About 57 MB; close Nothing X first.</string>
+    <string name="setup_loader">Install the App Loader</string>
+    <string name="setup_apps">Install the watch apps</string>
+    <string name="setup_updates">Update the watch apps</string>
+
+    <string name="hub">Hub</string>
+    <string name="replies_title">Watch Replies</string>
+    <string name="replies_about">Your chats on the watch, answered from it: for the Watch Replies app from the FMC store. CMFX does what the Watch Menu app did, so you don\'t need it.</string>
+    <string name="replies_no_watch">Turn on Services for watch apps on the Watch tab.</string>
+    <string name="notification_access">Notification access</string>
+    <string name="notification_access_on">On</string>
+    <string name="notification_access_off">Off: tap to turn on</string>
+    <string name="restricted_hint">Android says \"Restricted setting\"? Open App info for CMFX, tap ⋮ › Allow restricted settings, then turn notification access on again.</string>
+    <string name="app_info">App info</string>
+    <string name="chat_apps">Chat apps</string>
+    <string name="quick_replies">Quick replies</string>
+    <string name="quick_replies_hint">Up to three, one per line</string>
+    <string name="keyboard_first">Keyboard</string>
+    <string name="keyboard_second">Second keyboard (hold Space)</string>
+    <string name="text_size">Text size on the watch</string>
+    <string name="dictation_note">Dictation uses the watch\'s microphone and this phone\'s speech recognition (Android 13 or later).</string>
+    <string name="save">Save</string>
+
+    <string name="overview">Overview</string>
+    <string name="more">More</string>
+    <string name="overview_footer">Each feature runs only while its app is open on the watch, or while you use it here.</string>
+    <string name="setup_left">%1$d steps left before the watch is ready</string>
+    <string name="n_chats">%1$d chats</string>
+    <string name="replies_short">Chats, answered from the watch</string>
+    <string name="apps_short">Install, update and allow</string>
+    <string name="faces_short">From fmc.tools</string>
+    <string name="firmware_short">Patched firmware, App Loader</string>
+    <string name="firmware_loader">Firmware &amp; App Loader</string>
+    <string name="hub_footer">The phone half of the watch apps. Each works while its app is open on the watch.</string>
+    <string name="settings_short">Services, appearance, language</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_hint">System follows this phone\'s light or dark setting</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="accent_colour">Accent colour</string>
+    <string name="about_footer">GPL-3.0. Contains code from FMC Companion (MIT) and TwinDesk (GPL-3.0). Map data © OpenStreetMap contributors.</string>
+    <string name="replies_on_watch">Open on the watch</string>
+    <string name="replies_not_on_watch">Not open</string>
+    <string name="on_the_watch_title">On the watch</string>
+    <string name="open">Open</string>
+    <string name="navigation">Navigation</string>
+    <string name="nav_desc">Turn by turn on the watch</string>
+    <string name="nav_cmfx_on">CMFX route: turns and map on the watch</string>
+    <string name="nav_google_on">Google Maps · %1$s · %2$d min</string>
+    <string name="nav_idle">Not navigating</string>
+    <string name="nav_idle_hint">Start Google Maps navigation, or pick a place below</string>
+    <string name="nav_watch_app">Navigation on the watch</string>
+    <string name="nav_google">Google Maps</string>
+    <string name="nav_google_switch">Use Google Maps\' turns</string>
+    <string name="nav_google_footer">While Google Maps navigates, the watch\'s Navigation app opens straight to its turns (turn by turn only, no map). A route started in CMFX comes first.</string>
+    <string name="nav_route">CMFX route</string>
+    <string name="nav_route_footer">OpenStreetMap directions. The watch shows the turns and the route on its map. Location is used only while a route is on.</string>
+    <string name="nav_location">Location</string>
+    <string name="nav_location_hint">Needed for CMFX routes</string>
+    <string name="allow">Allow</string>
+    <string name="nav_where_to">Where to?</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_searching">Searching…</string>
+    <string name="nav_walk">Walk</string>
+    <string name="nav_drive">Drive</string>
+    <string name="nav_nothing">Nothing found</string>
+    <string name="nav_results">Results</string>
+    <string name="nav_recent">Recent</string>
+    <string name="nav_go">Go</string>
+    <string name="stop">Stop</string>
+</resources>
