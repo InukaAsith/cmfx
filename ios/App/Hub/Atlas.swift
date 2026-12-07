@@ -55,6 +55,8 @@ import WireKit
             Task { try? await Hub.shared.send(Self.app, AtlasProto.hello) }
         case .home(let id, let round, let wide, let far):
             picture(id) { await self.homeMap(round: round.map { (Double($0.x), Double($0.y)) }, id: id, wide: wide, far: far) }
+        case .fetch(let id, let x, let y):
+            fetchAhead(id, round: (Double(x), Double(y)))
         case .search(let id, let q):
             if let c = Self.category(of: q) { return find(id) { await self.kind(c, near: $0) } }
             find(id, town: q) { await self.places(q, near: $0) }
@@ -561,6 +563,42 @@ import WireKit
             await send(msgs, gen: g)
         }
     }
+
+    /// A close scene round `c` (frame metres) the watch keeps ahead of a move (atlas keep.rs): built as Navigation's
+    /// (no focus moved, no `last`), sent on its own queue after the watch's own asks; any of those (`gen`) or a
+    /// newer fetch ends it. Nothing is sent when the frame changed meanwhile.
+    private func fetchAhead(_ id: UInt8, round c: (Double, Double)) {
+        guard let f = frame else { return }
+        fetchGen += 1
+        let (g, user) = (fetchGen, gen)
+        Task {
+            guard let s = await navScene(origin: f, centre: c), g == fetchGen, user == gen,
+                  frame?.latitude == f.latitude, frame?.longitude == f.longitude else { return }
+            fetchQueue = AtlasProto.scene(id: id, data: s.data, me: c, centre: c, r: s.r)
+            var delay = 25
+            let start = ContinuousClock.now
+            while g == fetchGen, user == gen, !fetchQueue.isEmpty, ContinuousClock.now - start < .seconds(30) {
+                do {
+                    let again = try await Hub.shared.stream(Self.app) { @MainActor [weak self] in
+                        guard let self, self.fetchGen == g, self.gen == user, !self.fetchQueue.isEmpty else { return nil }
+                        return self.fetchQueue.removeFirst()
+                    }
+                    if again.isEmpty {
+                        delay = 25
+                    } else {
+                        fetchQueue.insert(contentsOf: again, at: 0)
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        delay = min(delay * 2, 250)
+                    }
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private var fetchGen = 0
+    private var fetchQueue: [Data] = []
 
     /// Over the sliding window: 4 in flight; refused ones go again (their place is in them, order doesn't matter).
     private func send(_ msgs: [Data], gen g: Int) async {

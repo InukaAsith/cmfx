@@ -35,6 +35,9 @@ import HubKit
     #expect(abs(lat - 6.9271) < 1e-7 && abs(lon - 79.8612) < 1e-7 && alt == 10 && sats == 8)
     #expect(AtlasProto.parse(Data("y".utf8)) == .watchGPSOff)
     #expect(AtlasProto.parse(Data("Y".utf8)) == .watchLooking)
+    // a scene kept ahead (atlas keep.rs): 9 bytes, the last 1
+    #expect(AtlasProto.parse(Data([0x48, 7, 0, 0xBF, 0xF5, 0x41, 0x0A, 0, 1])) == .fetch(id: 7, x: -2625, y: 2625))
+    #expect(AtlasProto.parse(Data([0x48, 7, 0, 0, 0, 0, 0, 0, 2])) == nil)
     #expect(AtlasProto.usingWatchGPS(phone: true) == Data([0x79, 1]))
     #expect(AtlasProto.usingWatchGPS(phone: false) == Data([0x79, 0]))
 }

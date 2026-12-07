@@ -147,6 +147,9 @@ public enum AtlasProto {
         /// home: the map round where we are (`round` nil: a new frame may start there) or round a frame point;
         /// `wide`: zoomed far out (main roads and names over a few km, AtlasScene.wideScene)
         case ready, home(id: UInt8, round: (x: Int, y: Int)?, wide: Bool = false, far: Bool = false), ways(idx: Int), resync
+        /// a close scene round a frame point the watch keeps ahead of a move (`H id 0 x y 0 1`, its keep.rs): sent
+        /// on its own, never moving the search's focus, and dropped by any ask of the watch's own
+        case fetch(id: UInt8, x: Int, y: Int)
         /// the watch's own GPS (◎ held): a fix (degrees, metres, satellites), looking for satellites (a bare `Y`
         /// every 2 s: the phone says whether it has its own fix), or `watchGPSOff`
         case watchFix(lat: Double, lon: Double, alt: Double, sats: Int), watchLooking, watchGPSOff
@@ -169,6 +172,7 @@ public enum AtlasProto {
                  (.watchGPSOff, .watchGPSOff), (.watchLooking, .watchLooking): return true
             case let (.watchFix(a, b, c, d), .watchFix(e, f, g, h)): return a == e && b == f && c == g && d == h
             case let (.home(i, r, w, f), .home(j, s, v, g)): return i == j && r?.x == s?.x && r?.y == s?.y && w == v && f == g
+            case let (.fetch(i, x, y), .fetch(j, u, v)): return i == j && x == u && y == v
             case let (.search(i, p), .search(j, q)), let (.area(i, p), .area(j, q)): return i == j && p == q
             case let (.category(i, p), .category(j, q)): return i == j && p == q
             case let (.pick(x, y, n), .pick(u, v, m)): return x == u && y == v && n == m
@@ -191,6 +195,10 @@ public enum AtlasProto {
         guard let c = b.first else { return nil }
         switch (Character(UnicodeScalar(c)), b.count) {
         case ("R", 1): return .ready
+        case ("H", 9) where b[8] == 1:
+            let x = Int(Int16(bitPattern: UInt16(b[3]) | UInt16(b[4]) << 8))
+            let y = Int(Int16(bitPattern: UInt16(b[5]) | UInt16(b[6]) << 8))
+            return .fetch(id: b[1], x: x, y: y)
         case ("H", 7...8):
             let x = Int(Int16(bitPattern: UInt16(b[3]) | UInt16(b[4]) << 8))
             let y = Int(Int16(bitPattern: UInt16(b[5]) | UInt16(b[6]) << 8))
