@@ -48,11 +48,16 @@ import WireKit
          AtlasService.app: atlas, BrowserService.app: browser]
     }
 
-    /// The store's builds of our apps are named "CMFX Notes", "CMFX Maps" … (the store has a Notes and Maps of its
-    /// own); the bundled ones "Notes", "Maps". Both are the same app to the Hub.
-    nonisolated static func canonical(_ name: String) -> String {
-        name.hasPrefix("CMFX ") ? String(name.dropFirst(5)) : name
-    }
+    /// The FMC store's builds of our apps (cmf-tech-community/apps, apps/cmfx-*): the store names a package by its
+    /// folder, so they are "cmfx-notes", "cmfx-maps" … on the watch; the bundled ones "Notes", "Maps". The same apps
+    /// to the Hub.
+    nonisolated static let storeNames: [String: String] = [
+        "cmfx-gemini": "Gemini", "cmfx-maps": "Maps", "cmfx-browser": "Browser", "cmfx-whatsapp": "WhatsApp",
+        "cmfx-mail": "Mail", "cmfx-offline-maps": "Offline Maps", "cmfx-navigation": "Navigation",
+        "cmfx-notes": "Notes", "cmfx-photos": "Photos", "cmfx-spotify-control": "Spotify Control",
+        "cmfx-spotify": "Spotify", "cmfx-youtube-music": "YouTube Music", "cmfx-recorder": "Recorder",
+    ]
+    nonisolated static func canonical(_ name: String) -> String { storeNames[name] ?? name }
 
     func attach(_ s: KSession?, apps: [Int: String]) {
         session = s

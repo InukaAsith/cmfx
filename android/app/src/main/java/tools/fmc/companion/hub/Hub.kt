@@ -70,10 +70,17 @@ object Hub {
     }
 
     /**
-     * The store's builds of our apps are named "CMFX Notes", "CMFX Maps" … (the store has a Notes and Maps of its own);
-     * the bundled ones "Notes", "Maps". Both are the same app to the Hub.
+     * The FMC store's builds of our apps (cmf-tech-community/apps, apps/cmfx-*): the store names a package by its
+     * folder, so they are "cmfx-notes", "cmfx-maps" … on the watch; the bundled ones "Notes", "Maps". The same apps
+     * to the Hub.
      */
-    fun canonical(name: String) = name.removePrefix("CMFX ")
+    val storeNames = mapOf(
+        "cmfx-gemini" to "Gemini", "cmfx-maps" to "Maps", "cmfx-browser" to "Browser", "cmfx-whatsapp" to "WhatsApp",
+        "cmfx-mail" to "Mail", "cmfx-offline-maps" to "Offline Maps", "cmfx-navigation" to "Navigation",
+        "cmfx-notes" to "Notes", "cmfx-photos" to "Photos", "cmfx-spotify-control" to "Spotify Control",
+        "cmfx-spotify" to "Spotify", "cmfx-youtube-music" to "YouTube Music", "cmfx-recorder" to "Recorder",
+    )
+    fun canonical(name: String) = storeNames[name] ?: name
     private fun canonical(a: Map<Int, String>) = a.mapValues { canonical(it.value) }
 
     fun attach(s: KSession, apps: Map<Int, String>) {
