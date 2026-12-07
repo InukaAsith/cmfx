@@ -28,22 +28,47 @@ import WireKit
         .flatMap { try? JSONDecoder().decode([YTSong].self, from: $0) } ?? []
     private static var historyKey: String { "music-history-\(app)" }
 
-    /// The songs played since CMFX started, newest first: on top of the account's history until YouTube lists
-    /// them itself (it takes a while), memory only.
-    private var playedNow: [YTSong] = []
+    /// Plays the account's history doesn't list yet, newest first (24 at most, kept across launches): on top of it
+    /// on the watch till YouTube lists them (it takes a while) or for 3 days; `told`: YouTube took it, else it is
+    /// told again (no account then, no network, cookies expired).
+    struct Unlisted: Codable { var song: YTSong; var at: Date; var told: Bool }
+    @ObservationIgnored private lazy var unlisted: [Unlisted] = (UserDefaults.standard.data(forKey: Self.unlistedKey))
+        .flatMap { try? JSONDecoder().decode([Unlisted].self, from: $0) } ?? []
+    private static var unlistedKey: String { "music-unlisted-\(app)" }
+    private var telling = false
+
+    private func saveUnlisted() {
+        unlisted = Array(unlisted.filter { $0.at > .now.addingTimeInterval(-3 * 86400) }.prefix(24))
+        UserDefaults.standard.set(try? JSONEncoder().encode(unlisted), forKey: Self.unlistedKey)
+    }
 
     /// Kept for the watch's History (RecorderService: nothing to keep); signed in, told to YouTube too, so the
     /// account's history (the watch's History then, and YouTube Music's own) has it.
     func played(_ song: YTSong) {
         history = Array(([song] + history.filter { $0.id != song.id }).prefix(24))
         UserDefaults.standard.set(try? JSONEncoder().encode(history), forKey: Self.historyKey)
-        playedNow = Array(([song] + playedNow.filter { $0.id != song.id }).prefix(24))
-        tellYouTube(song)
+        guard Self.tellsYouTube else { return }
+        unlisted = [Unlisted(song: song, at: .now, told: false)] + unlisted.filter { $0.song.id != song.id }
+        saveUnlisted()
+        tellYouTube()
     }
 
-    /// The account's history gets the song (YouTube Music; the Spotify player has nothing to tell).
-    func tellYouTube(_ song: YTSong) {
-        Task.detached(priority: .utility) { await YTMusic.markPlayed(song.id) }
+    /// The plays are the YouTube account's (not the Spotify player's).
+    class var tellsYouTube: Bool { true }
+
+    /// The account's history gets the plays not told yet, oldest first (YouTube Music; the Spotify player has
+    /// nothing to tell). One run at a time; what fails stays for the next play or History.
+    func tellYouTube() {
+        guard Self.tellsYouTube, !telling, unlisted.contains(where: { !$0.told }) else { return }
+        telling = true
+        Task {
+            for u in unlisted.reversed() where !u.told {
+                guard await Task.detached(priority: .utility, operation: { await YTMusic.markPlayed(u.song.id) }).value else { break }
+                if let i = unlisted.firstIndex(where: { $0.song.id == u.song.id && $0.at == u.at }) { unlisted[i].told = true }
+                saveUnlisted()
+            }
+            telling = false
+        }
     }
     private var stream: YTStream?
     private var feeder: Task<Void, Never>?
@@ -161,11 +186,14 @@ import WireKit
                 let shown = queue.indices.contains(upFrom) ? Array(queue[upFrom...]) : []
                 try await rows(Character("Q"), shown.enumerated().map { ($0.element.title, sub($0.element), $0.offset == 0) })
             case .history:
-                // the account's history when signed in (this run's plays on top till YouTube lists them), else the
-                // songs played from the watch
+                // the account's history when signed in (the plays it doesn't list yet on top, kept across launches,
+                // told to YouTube again if they didn't go), else the songs played from the watch
+                tellYouTube()
                 if let account = (try? await accountHistory()).flatMap({ $0 }) {
                     let listed = Set(account.prefix(8).map(\.id))
-                    let new = playedNow.prefix { !listed.contains($0.id) }
+                    unlisted.removeAll { $0.told && listed.contains($0.song.id) }
+                    saveUnlisted()
+                    let new = unlisted.map(\.song)
                     historyShown = Array((new + account.filter { s in !new.contains { $0.id == s.id } }).prefix(24))
                 } else {
                     historyShown = history
@@ -426,7 +454,7 @@ struct YouTubeSignIn: UIViewRepresentable {
 /// Music song with the same title and artist, the one closest in length.
 @MainActor final class SpotifyPlayerService: YouTubeMusicService {
     /// Spotify's songs are not the YouTube account's plays.
-    override func tellYouTube(_ song: YTSong) {}
+    override class var tellsYouTube: Bool { false }
     override class var app: String { "Spotify" }
 
     override func find(_ q: String) async throws -> [YTSong] {

@@ -150,13 +150,23 @@ public enum YTMusic {
         return s.isEmpty ? nil : Array(s.prefix(24))
     }
 
-    /// Tells YouTube the account played song `id`, as its web player does when a song starts (the player's
-    /// `videostatsPlaybackUrl` with `ver=2` and a fresh `cpn`, yt-dlp's --mark-watched): the song is then in the
-    /// account's history, on YouTube Music too. The streams come from other players, which tell YouTube nothing.
-    /// false when not signed in or YouTube refused.
+    /// Tells YouTube the account played song `id`, as YouTube Music's web player does when a song starts (the
+    /// player's `videostatsPlaybackUrl` with `ver=2`, `c=WEB_REMIX` and a fresh `cpn`, sent as the account: its
+    /// cookies and SAPISIDHASH, as ytmusicapi's add_history_item): the song is then in the account's YouTube Music
+    /// history. The streams come from other players, which tell YouTube nothing. false when not signed in, or
+    /// YouTube refused or took it as signed out.
     @discardableResult public static func markPlayed(_ id: String) async -> Bool {
         guard let a = account, a.valid else { return false }
-        guard let j = try? await music("player", ["videoId": id, "contentCheckOk": true, "racyCheckOk": true], signedIn: true),
+        var body: [String: Any] = ["videoId": id, "contentCheckOk": true, "racyCheckOk": true]
+        if let sts = try? await solver?.load().sts {
+            body["playbackContext"] = ["contentPlaybackContext": ["signatureTimestamp": sts]]
+        }
+        let answer = try? await music("player", body, signedIn: true)
+        if let answer, loggedIn(answer) == false {
+            log("history: YouTube took \(id) as signed out (the cookies may have expired)")
+            return false
+        }
+        guard let j = answer,
               let track = j["playbackTracking"] as? [String: Any],
               let base = (track["videostatsPlaybackUrl"] as? [String: Any])?["baseUrl"] as? String,
               var c = URLComponents(string: base) else {
@@ -165,15 +175,21 @@ public enum YTMusic {
         }
         let abc = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         let cpn = String((0..<16).map { _ in abc.randomElement()! })
-        var items = (c.queryItems ?? []).filter { $0.name != "ver" && $0.name != "cpn" }
-        items += [URLQueryItem(name: "ver", value: "2"), URLQueryItem(name: "cpn", value: cpn)]
+        var items = (c.queryItems ?? []).filter { !["ver", "cpn", "c"].contains($0.name) }
+        items += [URLQueryItem(name: "ver", value: "2"), URLQueryItem(name: "c", value: "WEB_REMIX"),
+                  URLQueryItem(name: "cpn", value: cpn)]
         c.queryItems = items
         guard let url = c.url else { return false }
         var r = URLRequest(url: url)
         r.timeoutInterval = 15
+        let origin = "https://music.youtube.com"
         r.setValue(webUA, forHTTPHeaderField: "User-Agent")
         r.setValue(a.header, forHTTPHeaderField: "Cookie")
-        r.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
+        if let auth = a.authorization(origin: origin) { r.setValue(auth, forHTTPHeaderField: "Authorization") }
+        r.setValue("0", forHTTPHeaderField: "X-Goog-AuthUser")
+        r.setValue(origin, forHTTPHeaderField: "X-Origin")
+        r.setValue(origin, forHTTPHeaderField: "Origin")
+        r.setValue(origin + "/", forHTTPHeaderField: "Referer")
         let code = ((try? await URLSession.shared.data(for: r))?.1 as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(code) { log("history: YouTube answered \(code) for \(id)") }
         return (200..<300).contains(code)
