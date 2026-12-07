@@ -48,18 +48,34 @@ import WireKit
          AtlasService.app: atlas, BrowserService.app: browser]
     }
 
-    func attach(_ s: KSession?, apps: [Int: String]) {
-        session = s
-        self.apps = apps
+    /// The store's builds of our apps are named "CMFX Notes", "CMFX Maps" … (the store has a Notes and Maps of its
+    /// own); the bundled ones "Notes", "Maps". Both are the same app to the Hub.
+    nonisolated static func canonical(_ name: String) -> String {
+        name.hasPrefix("CMFX ") ? String(name.dropFirst(5)) : name
     }
 
-    func setApps(_ a: [Int: String]) { apps = a }
+    func attach(_ s: KSession?, apps: [Int: String]) {
+        session = s
+        self.apps = apps.mapValues(Self.canonical)
+    }
+
+    func setApps(_ a: [Int: String]) { apps = a.mapValues(Self.canonical) }
 
     /// Spotify Control was called Spotify before; the name is the on-watch player's now (SpotifyPlayerService).
     func slot(of app: String) -> Int? {
         apps.first { $0.value == app }?.key
     }
     func installed(_ app: String) -> Bool { slot(of: app) != nil }
+
+    /// The watch's apps as last read (the listener's list, else the loader's): nil before either is known.
+    var known: Set<String>? {
+        var names = Set(apps.values)
+        if let l = WatchModel.shared.listedLoader { names.formUnion(l.apps.values.map { Self.canonical($0.name) }) }
+        return names.isEmpty ? nil : names
+    }
+
+    /// The app is on the watch, or the watch isn't read yet: its page shows. Known not to be there: hidden.
+    func available(_ app: String) -> Bool { known?.contains(app) ?? true }
 
     /// From RPCListener: a message that is not a service request.
     func receive(_ m: Data, slot: Int) {

@@ -61,6 +61,7 @@ struct HubTab: View {
                          badge: 0, first: true, route: .settings)
                 }
                 .glassCard(22)
+                AccountCard()
             }
             .navigationDestination(for: HubRoute.self) { r in
                 switch r {
@@ -119,8 +120,10 @@ struct HubTab: View {
         }
     }
 
-    private func row<D: View>(_ dest: D, _ symbol: String, _ color: Color, _ title: String, _ detail: String,
+    @ViewBuilder private func row<D: View>(_ dest: D, _ symbol: String, _ color: Color, _ title: String, _ detail: String,
                               _ app: String, first: Bool = false) -> some View {
+        // hidden while the watch doesn't have the app (Hub.available)
+        if hub.available(app) {
         VStack(spacing: 0) {
             if !first { Divider().overlay(TDColor.line).padding(.vertical, 8) }
             NavigationLink { dest } label: {
@@ -131,13 +134,53 @@ struct HubTab: View {
                         Text(detail).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if !hub.installed(app) && !hub.apps.isEmpty { Pill(text: "Not on watch", color: TDColor.muted) }
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
+        }
+    }
+}
+
+/// More's FMC account (fmc.tools): signed in, for watch faces, your uploads and the store's drafts you moderate.
+struct AccountCard: View {
+    @Environment(Account.self) private var account
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("FMC account").font(.headline)
+            if let u = account.user {
+                HStack(spacing: 12) {
+                    AsyncImage(url: u.avatarURL) { $0.resizable().scaledToFill() } placeholder: {
+                        Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(TDColor.muted)
+                    }
+                    .frame(width: 40, height: 40).clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(u.name.isEmpty ? u.email : u.name).font(.subheadline.weight(.semibold)).foregroundStyle(TDColor.text)
+                        if !u.name.isEmpty { Text(u.email).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                }
+                Button("Sign out", role: .destructive) { account.signOut() }.secondaryButton()
+                DeleteAccountButton()
+            } else {
+                NavigationLink { SignInView() } label: {
+                    HStack(spacing: 12) {
+                        FeatureIcon(symbol: "person.crop.circle.fill", color: .gray, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sign in").font(.headline).foregroundStyle(TDColor.text)
+                            Text("fmc.tools: watch faces on your watch, your uploads").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .glassCard(22)
     }
 }
 
@@ -986,6 +1029,19 @@ struct WhatsAppPage: View {
     }
 }
 
+/// FMC Companion on this iPhone too (Coexist): only one app may answer the watch apps' service requests.
+struct FMCCompanionCard: View {
+    @AppStorage(Coexist.key) private var fmcAnswers = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("FMC Companion answers the watch apps", isOn: $fmcAnswers).font(.headline)
+            Text("Turn on if FMC Companion is installed and running on this iPhone too. Both apps hear the watch, and only one may answer its apps' requests (weather, calendar, web), or the watch gets two answers. CMFX keeps its own apps (Spotify, Maps, WhatsApp …) either way.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .glassCard()
+    }
+}
+
 /// Settings in its own stack (Overview's sheet).
 struct SettingsTab: View {
     var body: some View { NavigationStack { SettingsPage() } }
@@ -1007,6 +1063,7 @@ struct SettingsPage: View {
                 }
                 .glassCard()
                 PermissionsCard()
+                FMCCompanionCard()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
                         AppMark(size: 44)

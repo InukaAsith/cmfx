@@ -75,6 +75,10 @@ struct RootTabs: View {
     @Binding var tab: RootTab
     @Binding var path: [String]
     @Binding var faces: Bool
+    @State private var hub = Hub.shared
+
+    /// The bar's tabs: Navigation only while the watch has the app (Hub.available).
+    private var tabs: [RootTab] { RootTab.allCases.filter { $0 != .navigation || hub.available(NavService.app) } }
 
     @ViewBuilder private func page(_ t: RootTab) -> some View {
         switch t {
@@ -90,17 +94,19 @@ struct RootTabs: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             TabView(selection: $tab) {
-                ForEach(RootTab.allCases, id: \.self) { t in
+                ForEach(tabs, id: \.self) { t in
                     Tab(t.title, systemImage: t.icon, value: t) { page(t) }
                 }
             }
             .tabBarMinimizeBehavior(.onScrollDown)
+            .onChange(of: tabs) { if !$1.contains(tab) { tab = .overview } }
             .onChange(of: faces) { showFaces() }
             // an app asks for a permission: its page under More › Apps
             .onChange(of: Permissions.shared.open) { if $1 != nil { tab = .more } }
         } else {
             page(tab)
-                .safeAreaInset(edge: .bottom, spacing: 0) { OwnTabBar(current: $tab) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { OwnTabBar(current: $tab, tabs: tabs) }
+                .onChange(of: tabs) { if !$1.contains(tab) { tab = .overview } }
                 .onChange(of: faces) { showFaces() }
                 .onChange(of: Permissions.shared.open) { if $1 != nil { tab = .more } }
         }
@@ -119,9 +125,10 @@ extension RootTabs {
 /// TwinDesk's OwnTabBar: a floating material bar, the open tab's icon in an accent capsule.
 private struct OwnTabBar: View {
     @Binding var current: RootTab
+    let tabs: [RootTab]
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(RootTab.allCases, id: \.self) { t in item(t) }
+            ForEach(tabs, id: \.self) { t in item(t) }
         }
         .padding(.horizontal, 4)
         .frame(height: 64)
@@ -180,6 +187,8 @@ struct ContentView: View {
                 } footer: {
                     Text("Keep the watch connected in Nothing X. The app only reads from it.")
                 }
+                // what the watch still needs for CMFX: firmware, App Loader, the bundled apps (Setup.swift)
+                SetupSection { path.append(.firmware) }
                 // faces and firmware are the watch's: only while it is connected
                 if case .checked = watch.phase {
                     FacesOnWatchSection()

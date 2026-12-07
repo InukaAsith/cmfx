@@ -194,6 +194,8 @@ actor KLock {
     private func runDueJobs(_ session: KSession) async {
         // awake anyway: WhatsApp catches up if it's on and due (a date check otherwise)
         Task { @MainActor in await Hub.shared.whatsapp.catchUp() }
+        // FMC Companion runs alongside (Coexist): its jobs, not ours
+        if Coexist.fmcAnswers { return }
         let now = Date.now
         for (package, jobs) in Jobs.shared.all {
             for j in jobs where j.due(now) {
@@ -238,6 +240,8 @@ actor KLock {
             }
             return Hub.shared.receive(message, slot: slot)
         }
+        // FMC Companion runs alongside (Coexist): it answers the service requests; two answers would confuse the watch
+        if Coexist.fmcAnswers { return }
         // the ~10 s a BLE wake gives, kept until the reply is out
         let bg = UIApplication.shared.beginBackgroundTask(withName: "rpc")
         defer { UIApplication.shared.endBackgroundTask(bg) }
@@ -302,4 +306,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                 willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound] // a watch app's notify with its sound, also while the companion is open
     }
+}
+
+/// CMFX next to FMC Companion on one iPhone: both hold the watch's link and both hear every message its apps send.
+/// While FMC Companion answers the service requests (Settings), CMFX keeps only its own apps' messages (the Hub).
+enum Coexist {
+    static let key = "fmc-companion-answers"
+    static var fmcAnswers: Bool { UserDefaults.standard.bool(forKey: key) }
 }

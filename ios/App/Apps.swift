@@ -869,12 +869,13 @@ struct HeadersView: View {
         }
     }
 
-    /// Every bundled app the watch doesn't have, or has older, one after the other; stops at the first error.
-    func installAll(_ watch: WatchModel) async {
+    /// Every bundled app the watch doesn't have, or has older (or just `only`), one after the other; stops at the
+    /// first error.
+    func installAll(_ watch: WatchModel, only: [App]? = nil) async {
         guard !installingAll else { return }
         installingAll = true
         defer { installingAll = false }
-        for app in all where state(app, watch.loader) != .current {
+        for app in only ?? all where state(app, watch.loader) != .current {
             await install(app, watch)
             if error != nil { break }
         }

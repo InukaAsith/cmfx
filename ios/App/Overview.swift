@@ -57,18 +57,27 @@ struct OverviewTab: View {
     @State private var settings = false
 
     /// The apps not in the bar, as icons at the bottom.
-    private var apps: [Feature] { features(hub).filter { !["Navigation", "Notes"].contains($0.id) } }
+    private var apps: [Feature] { features(hub).filter { !["Navigation", "Notes"].contains($0.id) && hub.available($0.app) } }
 
     var body: some View {
         NavigationStack {
             PageScroll(title: "Overview") {
                 Button { tab = .watch } label: { watchCard }.buttonStyle(PressScale())
-                Button { tab = .navigation } label: { navCard }.buttonStyle(PressScale())
-                NavigationLink { NotesPage() } label: { notesCard }.buttonStyle(PressScale())
+                // Setup's steps left, one tap from the start (the Watch tab has them)
+                if let l = Setup.left(watch), l.count > 0 {
+                    Button { tab = .watch } label: { setupCard(l.count) }.buttonStyle(PressScale())
+                }
+                if hub.available(NavService.app) { Button { tab = .navigation } label: { navCard }.buttonStyle(PressScale()) }
+                if hub.available(NotesService.app) { NavigationLink { NotesPage() } label: { notesCard }.buttonStyle(PressScale()) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 16) {
                     ForEach(apps) { f in
                         NavigationLink { page(f.id) } label: { icon(f) }.buttonStyle(PressScale())
                     }
+                    // the watch's apps: install, update, order, permissions (FMC Companion's Apps page)
+                    NavigationLink { AppsPage() } label: {
+                        icon(Feature(id: "Apps", symbol: "square.grid.3x3.fill", color: .blue, app: "", detail: ""))
+                    }
+                    .buttonStyle(PressScale())
                     Button { settings = true } label: {
                         icon(Feature(id: "Settings", symbol: "gearshape.fill", color: .gray, app: "", detail: ""))
                     }
@@ -103,6 +112,19 @@ struct OverviewTab: View {
             }
             Spacer()
             if let a = hub.lastApp { Pill(text: a, color: TDColor.accent) }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(TDColor.muted)
+        }
+        .glassCard(22)
+    }
+
+    private func setupCard(_ left: Int) -> some View {
+        HStack(spacing: 12) {
+            FeatureIcon(symbol: "arrow.down.circle.fill", color: .orange, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Setup").font(.headline).foregroundStyle(TDColor.text)
+                Text(left == 1 ? "1 step left for CMFX" : "\(left) steps left for CMFX").font(.caption).foregroundStyle(TDColor.muted)
+            }
+            Spacer()
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(TDColor.muted)
         }
         .glassCard(22)
