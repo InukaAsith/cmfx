@@ -53,6 +53,9 @@ const (
 	maxMsgs  = 12
 	// conversations taken from one history sync blob
 	historyChats = 40
+	// the offline catch-up keeps only what was sent this recently: after days away WhatsApp hands over every event it
+	// held, oldest first, and the watch wants the last few hours, not all of them
+	fresh = 6 * time.Hour
 )
 
 var (
@@ -64,6 +67,8 @@ var (
 	synced    bool
 	// the offline catch-up: events the server said it holds, how many came, the last told
 	catchTotal, catchDone, catchTold int
+	// a chat with a fresh message from someone else during the catch-up (one buzz when it is done), "" none
+	caughtChat string
 )
 
 var errNotOpen = errors.New("the WhatsApp bridge is not open")
@@ -188,7 +193,7 @@ func Connect() error {
 		return nil
 	}
 	mu.Lock()
-	synced = false
+	synced, caughtChat = false, ""
 	mu.Unlock()
 	return c.Connect()
 }
@@ -412,8 +417,15 @@ func handle(c *whatsmeow.Client, evt any) {
 	case *events.OfflineSyncCompleted:
 		mu.Lock()
 		synced = true
+		jid := caughtChat
+		caughtChat = ""
+		l := listener
 		mu.Unlock()
 		state("synced")
+		// one buzz for what came while away (the list went with "synced"), not one per message
+		if jid != "" && l != nil {
+			l.OnMessage(jid)
+		}
 	case *events.Disconnected, *events.StreamReplaced:
 		mu.Lock()
 		synced = false
@@ -433,6 +445,10 @@ func handle(c *whatsmeow.Client, evt any) {
 			l.OnState("chats")
 		}
 	case *events.Message:
+		if stale(e.Info.Timestamp) {
+			// caught up after a long gap: older than the last few hours, nothing kept (and no store work for it)
+			return
+		}
 		if archived(c, chatOf(c, e.Info.Chat).String()) {
 			// an archived chat isn't synced: nothing kept, nothing on the watch
 			return
@@ -448,6 +464,10 @@ func handle(c *whatsmeow.Client, evt any) {
 		if m, ok := keepMessage(c, e, true); ok && !m.fromMe {
 			mu.Lock()
 			l := listener
+			if !synced {
+				// still catching up: told once it is done
+				caughtChat, l = m.jid, nil
+			}
 			mu.Unlock()
 			if l != nil {
 				l.OnMessage(m.jid)
@@ -466,7 +486,7 @@ func handle(c *whatsmeow.Client, evt any) {
 		case types.ReceiptTypeRead, types.ReceiptTypePlayed:
 			st = 2
 		}
-		if st == 0 || e.IsFromMe {
+		if st == 0 || e.IsFromMe || stale(e.Timestamp) {
 			return
 		}
 		chat := chatOf(c, e.Chat)
@@ -489,6 +509,14 @@ func handle(c *whatsmeow.Client, evt any) {
 			l.OnPresence(chat.String(), !e.Unavailable)
 		}
 	}
+}
+
+// stale: an event the offline catch-up brings that is older than `fresh` (live ones always count).
+func stale(ts time.Time) bool {
+	mu.Lock()
+	catching := !synced
+	mu.Unlock()
+	return catching && !ts.IsZero() && time.Since(ts) > fresh
 }
 
 // countCatchUp: one more of the offline events (while catching up).

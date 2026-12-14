@@ -38,3 +38,18 @@ func TestOpenAndStore(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestStaleOnlyWhileCatchingUp(t *testing.T) {
+	mu.Lock()
+	synced = false
+	mu.Unlock()
+	if !stale(time.Now().Add(-fresh-time.Minute)) || stale(time.Now().Add(-time.Hour)) || stale(time.Time{}) {
+		t.Fatal("catching up: older than fresh is stale, the last hours are not")
+	}
+	mu.Lock()
+	synced = true
+	mu.Unlock()
+	if stale(time.Now().Add(-48 * time.Hour)) {
+		t.Fatal("synced: a live event is never stale")
+	}
+}
