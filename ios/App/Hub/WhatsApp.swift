@@ -65,6 +65,10 @@ private struct WAMsg: Decodable {
     static let info: UInt8 = 1
     /// The new-chat row: the watch's + button, whom to write to.
     static let newChat: UInt8 = 0
+    /// The picker's rows: search (typed on the watch's keyboard) and the next page of contacts.
+    static let search: UInt8 = 250, more: UInt8 = 251
+    /// Contacts a picker page shows (with its Search and More rows: the watch's 12).
+    static let perPage = 10
 
     /// Linked, as last seen (kept so the Hub row needs no bridge).
     private(set) var linked = UserDefaults.standard.bool(forKey: "wa.linked")
@@ -97,7 +101,7 @@ private struct WAMsg: Decodable {
 
     private var opened = false
     private let events = WAEvents()
-    private var ids = ChatsProto.Ids(first: 2)
+    private var ids = ChatsProto.Ids(first: 2, last: 249)
     private var names: [String: String] = [:]
     /// The chat open on the watch.
     private var open: UInt8?
@@ -423,7 +427,7 @@ private struct WAMsg: Decodable {
         }
         status = err ?? "Unlinked. The chats on this iPhone are gone."
         names.removeAll()
-        ids = ChatsProto.Ids(first: 2)
+        ids = ChatsProto.Ids(first: 2, last: 249)
         refresh()
         goOffline()
     }
@@ -547,21 +551,37 @@ private struct WAMsg: Decodable {
         if linked { sendFaces(chats().prefix(ChatsProto.maxRows).map(\.jid)) }
     }
 
-    /// The + button: the address book's people not already in the list, by name (12 at most: the watch's rows).
+    /// The + button's picker: what was searched for (empty: everyone) and the page shown.
+    private var query = ""
+    private var page = 0
+
+    /// The + button: the address book's people by name, a page at a time (More), or those matching a search typed on
+    /// the watch (Search: its keyboard; name or number).
     private func sendPicker() async {
-        let inList = Set(chats().map(\.jid))
         let all = opened ? (try? JSONDecoder().decode([WAContact].self, from: Data(WabridgeContacts().utf8))) ?? [] : []
-        let people = all.filter { !inList.contains($0.jid) }.prefix(ChatsProto.maxRows)
-        guard !people.isEmpty else {
+        guard !all.isEmpty else {
             return await out([ChatsProto.open(Self.newChat, title: "New chat"),
                               ChatsProto.message(0, "No contacts yet: WhatsApp shares them once it has synced.")])
         }
-        var rows: [ChatsProto.Row] = []
-        for p in people {
-            names[p.jid] = p.name
-            rows.append(.init(id: ids.id(p.jid), name: p.name, preview: "+" + p.jid.prefix { $0 != "@" }))
+        let q = query.lowercased().filter { !$0.isWhitespace }
+        let found = q.isEmpty ? all : all.filter {
+            $0.name.lowercased().filter { !$0.isWhitespace }.contains(q) || $0.jid.prefix { $0 != "@" }.contains(q)
         }
-        await out([ChatsProto.picker("New chat")] + ChatsProto.list(rows))
+        let pages = max(1, (found.count + Self.perPage - 1) / Self.perPage)
+        if page >= pages { page = 0 }
+        var rows = [ChatsProto.Row(id: Self.search, name: "Search\u{2026}",
+                                   preview: q.isEmpty ? "\(all.count) contacts" : "\(found.count) for \u{201C}\(query)\u{201D}")]
+        for p in found.dropFirst(page * Self.perPage).prefix(Self.perPage) {
+            names[p.jid] = p.name
+            let number = p.jid.hasSuffix("@s.whatsapp.net") ? "+" + p.jid.prefix { $0 != "@" } : ""
+            rows.append(.init(id: ids.id(p.jid), name: p.name, preview: number))
+        }
+        if pages > 1 {
+            rows.append(.init(id: Self.more, name: page + 1 < pages ? "More\u{2026}" : "Back to the start",
+                              preview: "Page \(page + 1) of \(pages)"))
+        }
+        let title = q.isEmpty ? "New chat" : "\u{201C}\(query)\u{201D}"
+        await out([ChatsProto.picker(title)] + ChatsProto.list(rows))
     }
 
     /// The watch shows a group's sender before the text.
@@ -592,7 +612,18 @@ private struct WAMsg: Decodable {
         open = id
         shown = []
         replyID = nil
-        if id == Self.newChat, linked { return await sendPicker() }
+        if id == Self.newChat, linked {
+            (query, page) = ("", 0)
+            return await sendPicker()
+        }
+        if id == Self.more, linked {
+            page += 1
+            return await sendPicker()
+        }
+        if id == Self.search, linked {
+            return await out([ChatsProto.open(Self.search, title: "Search contacts"),
+                              ChatsProto.message(0, "Type a name or a number and send it: the matches come as a list.")])
+        }
         guard id != Self.info, let jid = ids.key(id) else {
             let text = linked ? "Your chats show here once WhatsApp is reachable." :
                 "Open CMFX on the iPhone › Hub › WhatsApp, and link it with a pairing code."
@@ -612,6 +643,10 @@ private struct WAMsg: Decodable {
 
     /// The watch shows its own bubble: no echo, only the list (or why it failed).
     private func send(_ id: UInt8, _ text: String) async {
+        if id == Self.search {
+            (query, page) = (text.trimmingCharacters(in: .whitespacesAndNewlines), 0)
+            return await sendPicker()
+        }
         guard let jid = ids.key(id) else { return }
         guard await online() else {
             return await out([ChatsProto.append("Not sent: \(linked ? "WhatsApp is offline" : "not linked")")])

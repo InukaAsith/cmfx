@@ -375,6 +375,11 @@ struct Note: Codable, Identifiable, Equatable {
             case "Delete note":
                 store.delete(n.id)
                 await out([ChatsProto.open(id, title: n.title), ChatsProto.append("Deleted")])
+            case let a? where a.hasPrefix("Title: "):
+                // renamed on the watch (a tap on the note's title)
+                n.title = String(a.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+                store.update(n)
+                await show(id)
             case nil:
                 n.lines.append(text)
                 store.update(n)

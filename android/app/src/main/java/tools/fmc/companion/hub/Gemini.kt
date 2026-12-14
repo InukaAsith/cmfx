@@ -83,16 +83,24 @@ object Gemini : WatchService {
     override fun receive(context: Context, m: ByteArray) {
         val ask = ChatsProto.parse(m) ?: return
         Hub.scope.launch(one) {
+            val p = picking
+            if (ask is ChatsProto.Ask.Open && p != null) return@launch picked(p, ask.id)
             when (ask) {
-                ChatsProto.Ask.Ready -> send(list())
+                ChatsProto.Ask.Ready -> { picking = null; send(list()) }
                 is ChatsProto.Ask.Open -> {
                     current = if (ask.id == NEW_CHAT) null else ask.id
                     val c = convos.firstOrNull { it.id == ask.id }
                     send(if (c != null) chat(c) else listOf(ChatsProto.open(NEW_CHAT, "Gemini")))
                 }
                 is ChatsProto.Ask.Send -> {
+                    // the … menu's model and thinking: a picker
+                    if (ask.text.startsWith("\u2022 Model") || ask.text.startsWith("\u2022 Thinking")) {
+                        picking = if (ask.text.startsWith("\u2022 Model")) Pick.MODEL else Pick.EFFORT
+                        pickPage = 0
+                        return@launch sendPick()
+                    }
                     // the watch asks again when it heard nothing for a while: the same question still answering is kept
-                    if (ask.text == asking && answering != null) return@launch send(ChatsProto.quick(GeminiProto.prompts))
+                    if (ask.text == asking && answering != null) return@launch send(quick())
                     if (ask.id != NEW_CHAT && convos.any { it.id == ask.id }) current = ask.id
                     answering?.cancel()
                     asking = ask.text
@@ -111,11 +119,64 @@ object Gemini : WatchService {
 
     private suspend fun send(msgs: List<ByteArray>) { runCatching { Hub.send(app, msgs) } }
 
+    /** The watch's … menu: a few prompts, then the model and the thinking effort (each opens a picker). */
+    private fun quick(): List<ByteArray> = ChatsProto.quick(GeminiProto.prompts.take(4) +
+        listOf("\u2022 Model: ${short(model)}", "\u2022 Thinking: ${efforts.firstOrNull { it.first == effort }?.second ?: effort}"))
+
+    /** A model's name as the watch's rows fit it. */
+    private fun short(m: String) = m.removePrefix("gemini-")
+
+    /** A picker open on the watch (from its … menu): which, and the page of models shown. */
+    private enum class Pick { MODEL, EFFORT }
+    private var picking: Pick? = null
+    private var pickPage = 0
+    /** Rows a page of models shows (with the More row: the watch's 12); More's id. */
+    private const val PER_PAGE = 11
+    private const val MORE = 251
+
+    /** The models to pick from: the key's, else the one in use. */
+    private val choices get() = if (model in models) models else listOf(model) + models
+
+    private suspend fun sendPick() {
+        val rows = mutableListOf<ChatsProto.Row>()
+        when (picking) {
+            Pick.MODEL -> {
+                if (models.isEmpty()) loadModels()
+                val all = choices
+                val pages = maxOf(1, (all.size + PER_PAGE - 1) / PER_PAGE)
+                if (pickPage >= pages) pickPage = 0
+                all.drop(pickPage * PER_PAGE).take(PER_PAGE).forEachIndexed { k, m ->
+                    rows += ChatsProto.Row(2 + k, name = short(m), preview = if (m == model) "In use" else m)
+                }
+                if (pages > 1) rows += ChatsProto.Row(MORE, name = if (pickPage + 1 < pages) "More\u2026" else "Back to the start",
+                    preview = "Page ${pickPage + 1} of $pages")
+            }
+            Pick.EFFORT -> efforts.forEachIndexed { k, (v, t) ->
+                rows += ChatsProto.Row(2 + k, name = t, preview = if (v == effort) "In use" else "Thinking")
+            }
+            null -> return
+        }
+        send(listOf(ChatsProto.picker(if (picking == Pick.MODEL) "Model" else "Thinking")) + ChatsProto.list(rows))
+    }
+
+    /** A picker's row tapped: the choice kept, and the watch back in the conversation. */
+    private suspend fun picked(p: Pick, id: Int) {
+        if (id == MORE) { pickPage++; return sendPick() }
+        val k = id - 2
+        when (p) {
+            Pick.MODEL -> choices.getOrNull(pickPage * PER_PAGE + k)?.let { model = it }
+            Pick.EFFORT -> efforts.getOrNull(k)?.let { effort = it.first }
+        }
+        picking = null
+        val c = current?.let { cid -> convos.firstOrNull { it.id == cid } }
+        send((if (c != null) chat(c) else listOf(ChatsProto.open(NEW_CHAT, "Gemini"))) + quick())
+    }
+
     private fun list(): List<ByteArray> {
         val rows = mutableListOf(ChatsProto.Row(NEW_CHAT, name = "New chat", preview = "Ask anything", isNew = true))
         for (c in convos) rows += ChatsProto.Row(c.id, name = c.turns.firstOrNull { it.user }?.text ?: "Chat",
             preview = c.turns.lastOrNull { !it.user }?.text ?: "")
-        return ChatsProto.list(rows) + ChatsProto.quick(GeminiProto.prompts)
+        return ChatsProto.list(rows) + quick()
     }
 
     private fun chat(c: Convo): List<ByteArray> {
@@ -134,7 +195,7 @@ object Gemini : WatchService {
         current = c.id
         save()
         try {
-            Hub.send(app, if (fresh) chat(c) else ChatsProto.quick(GeminiProto.prompts))
+            Hub.send(app, if (fresh) chat(c) else quick())
             if (Secrets.geminiKey.isEmpty()) { Hub.send(app, s.feed("Add your Gemini API key in CMFX on the phone.")); return }
             val full = StringBuilder()
             stream(c.turns) { piece ->
@@ -224,7 +285,7 @@ object Gemini : WatchService {
                     val m = a.getJSONObject(i)
                     val name = m.optString("name").removePrefix("models/")
                     val methods = m.optJSONArray("supportedGenerationMethods")?.let { ms -> (0 until ms.length()).map { ms.getString(it) } }.orEmpty()
-                    name.takeIf { it.startsWith("gemini") && "embedding" !in it && "tts" !in it && "image" !in it && "generateContent" in methods }
+                    name.takeIf { it.isNotEmpty() && "embedding" !in it && "aqa" !in it && "tts" !in it && "image" !in it && "generateContent" in methods }
                 }.sortedDescending()
             }.getOrDefault(emptyList())
         }

@@ -47,17 +47,85 @@ import UIKit
     /// the conversation answers go to (nil: the watch's New chat, made on its first question)
     private var current: UInt8?
 
+    /// The watch's … menu: a few prompts, then the model and the thinking effort (each opens a picker).
+    private func quick() -> [Data] {
+        ChatsProto.quick(Array(GeminiProto.prompts.prefix(4)) + ["\u{2022} Model: \(Self.short(model))", "\u{2022} Thinking: \(effort.title)"])
+    }
+
+    /// A model's name as the watch's rows fit it.
+    private static func short(_ m: String) -> String { m.hasPrefix("gemini-") ? String(m.dropFirst(7)) : m }
+
+    /// A picker open on the watch (from its … menu): which, and the page of models shown.
+    private enum Pick { case model, effort }
+    private var picking: Pick?
+    private var pickPage = 0
+    /// Rows a page of models shows (with the More row: the watch's 12); More's id.
+    private static let perPage = 11, more: UInt8 = 251
+
+    /// The models to pick from: the key's, else the one in use.
+    private var choices: [String] { models.contains(model) ? models : [model] + models }
+
+    private func sendPick() async {
+        var rows: [ChatsProto.Row] = []
+        switch picking {
+        case .model?:
+            if models.isEmpty { await loadModels() }
+            let all = choices, pages = max(1, (all.count + Self.perPage - 1) / Self.perPage)
+            if pickPage >= pages { pickPage = 0 }
+            for (k, m) in all.dropFirst(pickPage * Self.perPage).prefix(Self.perPage).enumerated() {
+                rows.append(.init(id: UInt8(2 + k), name: Self.short(m), preview: m == model ? "In use" : m))
+            }
+            if pages > 1 {
+                rows.append(.init(id: Self.more, name: pickPage + 1 < pages ? "More\u{2026}" : "Back to the start",
+                                  preview: "Page \(pickPage + 1) of \(pages)"))
+            }
+        case .effort?:
+            for (k, e) in Effort.allCases.enumerated() {
+                rows.append(.init(id: UInt8(2 + k), name: e.title, preview: e == effort ? "In use" : "Thinking"))
+            }
+        case nil: return
+        }
+        try? await Hub.shared.send(Self.app, [ChatsProto.picker(picking == .model ? "Model" : "Thinking")] + ChatsProto.list(rows))
+    }
+
+    /// A picker's row tapped: the choice kept, and the watch back in the conversation.
+    private func picked(_ p: Pick, _ id: UInt8) {
+        if id == Self.more {
+            pickPage += 1
+            Task { await sendPick() }
+            return
+        }
+        let k = Int(id) - 2
+        switch p {
+        case .model:
+            let all = choices, i = pickPage * Self.perPage + k
+            if all.indices.contains(i) { model = all[i] }
+        case .effort:
+            if Effort.allCases.indices.contains(k) { effort = Effort.allCases[k] }
+        }
+        picking = nil
+        if let id = current, let c = convos.first(where: { $0.id == id }) { send(chat(c) + quick()) }
+        else { send([ChatsProto.open(Self.newChat, title: "Gemini")] + quick()) }
+    }
+
     func receive(_ m: Data) {
         guard let ask = ChatsProto.parse(m) else { return }
+        if case .open(let id) = ask, let p = picking { return picked(p, id) }
         switch ask {
-        case .ready: send(list())
+        case .ready:
+            picking = nil
+            send(list())
         case .open(let id):
             current = id == Self.newChat ? nil : id
             if let c = convos.first(where: { $0.id == id }) { send(chat(c)) }
             else { send([ChatsProto.open(Self.newChat, title: "Gemini")]) }
+        case .send(_, let text) where text.hasPrefix("\u{2022} Model") || text.hasPrefix("\u{2022} Thinking"):
+            picking = text.hasPrefix("\u{2022} Model") ? .model : .effort
+            pickPage = 0
+            Task { await sendPick() }
         case .send(let id, let text):
             // the watch asks again when it heard nothing for a while: the same question still being answered is kept
-            if text == asking, answering != nil { return send(ChatsProto.quick(GeminiProto.prompts)) }
+            if text == asking, answering != nil { return send(quick()) }
             if id != Self.newChat, convos.contains(where: { $0.id == id }) { current = id }
             answering?.cancel()
             asking = text
@@ -99,7 +167,7 @@ import UIKit
             rows.append(.init(id: c.id, name: c.turns.first { $0.user }?.text ?? "Chat",
                               preview: c.turns.last { !$0.user }?.text ?? ""))
         }
-        return ChatsProto.list(rows) + ChatsProto.quick(GeminiProto.prompts)
+        return ChatsProto.list(rows) + quick()
     }
 
     /// `H` and the conversation's last 10 bubbles.
@@ -134,7 +202,7 @@ import UIKit
         do {
             // the watch hears at once that the phone has it: a New chat takes its id, else a harmless Q
             if fresh { try await Hub.shared.send(Self.app, chat(c)) }
-            else { try await Hub.shared.send(Self.app, ChatsProto.quick(GeminiProto.prompts)) }
+            else { try await Hub.shared.send(Self.app, quick()) }
             guard !Secrets.geminiKey.isEmpty else {
                 try await Hub.shared.send(Self.app, s.feed("Add your Gemini API key in CMFX on the iPhone."))
                 return
@@ -170,7 +238,7 @@ import UIKit
         else { return }
         let names = list.compactMap { m -> String? in
             guard let name = (m["name"] as? String)?.replacingOccurrences(of: "models/", with: ""),
-                  name.hasPrefix("gemini"), !name.contains("embedding"), !name.contains("tts"), !name.contains("image"),
+                  !name.contains("embedding"), !name.contains("aqa"), !name.contains("tts"), !name.contains("image"),
                   (m["supportedGenerationMethods"] as? [String])?.contains("generateContent") == true else { return nil }
             return name
         }

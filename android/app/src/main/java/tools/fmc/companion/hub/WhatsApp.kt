@@ -38,6 +38,11 @@ object WhatsApp : WatchService {
     private const val IDLE = 60_000L
     private const val INFO = 1
     private const val NEW_CHAT = 0
+    /** The picker's rows: search (typed on the watch's keyboard) and the next page of contacts. */
+    private const val SEARCH = 250
+    private const val MORE = 251
+    /** Contacts a picker page shows (with its Search and More rows: the watch's 12). */
+    private const val PER_PAGE = 10
     private const val SYNC_EVERY = 15 * 60_000L
 
     /** The bridge in this build (CI builds it; a local build has a stand-in). */
@@ -58,7 +63,7 @@ object WhatsApp : WatchService {
 
     private val one = Dispatchers.Default.limitedParallelism(1)
     private var opened = false
-    private var ids = ChatsProto.Ids(2)
+    private var ids = ChatsProto.Ids(2, 249)
     private val names = HashMap<String, String>()
     private var open: Int? = null
     @Volatile var live = false; private set
@@ -273,7 +278,7 @@ object WhatsApp : WatchService {
             val err = go { runCatching { Wabridge.logout() }.exceptionOrNull()?.message }
             ui { it.copy(status = err ?: "Unlinked. The chats on this phone are gone.") }
             names.clear()
-            ids = ChatsProto.Ids(2)
+            ids = ChatsProto.Ids(2, 249)
             refresh()
             goOffline()
         }
@@ -379,17 +384,38 @@ object WhatsApp : WatchService {
         if (linked) sendFaces(cs.take(ChatsProto.maxRows).map { it.jid })
     }
 
+    /** The + button's picker: what was searched for (empty: everyone) and the page shown. */
+    private var query = ""
+    private var page = 0
+
+    /**
+     * The + button: the address book's people by name, a page at a time (More), or those matching a search typed on
+     * the watch (Search: its keyboard; name or number).
+     */
     private suspend fun sendPicker() {
-        val inList = chats().map { it.jid }.toSet()
         val all = if (!opened) emptyList() else runCatching {
             val a = JSONArray(Wabridge.contacts())
             (0 until a.length()).map { a.getJSONObject(it).let { c -> c.getString("jid") to c.optString("name") } }
         }.getOrDefault(emptyList())
-        val people = all.filter { it.first !in inList }.take(ChatsProto.maxRows)
-        if (people.isEmpty()) return out(listOf(ChatsProto.open(NEW_CHAT, "New chat"),
+        if (all.isEmpty()) return out(listOf(ChatsProto.open(NEW_CHAT, "New chat"),
             ChatsProto.message(0, text = "No contacts yet: WhatsApp shares them once it has synced.")))
-        val rows = people.map { (jid, name) -> names[jid] = name; ChatsProto.Row(ids.id(jid), name = name, preview = "+" + jid.substringBefore('@')) }
-        out(listOf(ChatsProto.picker("New chat")) + ChatsProto.list(rows))
+        val q = query.lowercase().filterNot { it.isWhitespace() }
+        val found = if (q.isEmpty()) all else all.filter { (jid, name) ->
+            name.lowercase().filterNot { it.isWhitespace() }.contains(q) || jid.substringBefore('@').contains(q)
+        }
+        val pages = maxOf(1, (found.size + PER_PAGE - 1) / PER_PAGE)
+        if (page >= pages) page = 0
+        val rows = mutableListOf(ChatsProto.Row(SEARCH, name = "Search\u2026",
+            preview = if (q.isEmpty()) "${all.size} contacts" else "${found.size} for \u201C$query\u201D"))
+        for ((jid, name) in found.drop(page * PER_PAGE).take(PER_PAGE)) {
+            names[jid] = name
+            val number = if (jid.endsWith("@s.whatsapp.net")) "+" + jid.substringBefore('@') else ""
+            rows += ChatsProto.Row(ids.id(jid), name = name, preview = number)
+        }
+        if (pages > 1) rows += ChatsProto.Row(MORE, name = if (page + 1 < pages) "More\u2026" else "Back to the start",
+            preview = "Page ${page + 1} of $pages")
+        val title = if (q.isEmpty()) "New chat" else "\u201C$query\u201D"
+        out(listOf(ChatsProto.picker(title)) + ChatsProto.list(rows))
     }
 
     private fun bubble(m: Msg): ChatsProto.Bubble {
@@ -412,7 +438,10 @@ object WhatsApp : WatchService {
         open = id
         shown = mutableListOf()
         replyID = null
-        if (id == NEW_CHAT && linked) return sendPicker()
+        if (id == NEW_CHAT && linked) { query = ""; page = 0; return sendPicker() }
+        if (id == MORE && linked) { page++; return sendPicker() }
+        if (id == SEARCH && linked) return out(listOf(ChatsProto.open(SEARCH, "Search contacts"),
+            ChatsProto.message(0, text = "Type a name or a number and send it: the matches come as a list.")))
         val jid = if (id == INFO) null else ids.key(id)
         if (jid == null) {
             val text = if (linked) "Your chats show here once WhatsApp is reachable." else "Open CMFX on the phone › Hub › WhatsApp, and link it with a pairing code."
@@ -425,6 +454,7 @@ object WhatsApp : WatchService {
     }
 
     private suspend fun send(id: Int, text: String) {
+        if (id == SEARCH) { query = text.trim(); page = 0; return sendPicker() }
         val jid = ids.key(id) ?: return
         if (!online()) return out(listOf(ChatsProto.append(text = "Not sent: ${if (linked) "WhatsApp is offline" else "not linked"}")))
         val quote = replyID

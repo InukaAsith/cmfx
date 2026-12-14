@@ -334,7 +334,11 @@ object Notes : WatchService {
                     NoteStore.update(it.n.copy(lines = it.n.lines + text))
                     out(ChatsProto.page(text).map { p -> ChatsProto.append(kind = ChatsProto.plain, text = p) })
                 }
-                else -> return
+                // renamed on the watch (a tap on the note's title)
+                else -> if (action?.startsWith("Title: ") == true) {
+                    NoteStore.update(it.n.copy(title = action.removePrefix("Title: ").trim()))
+                    show(id)
+                } else return
             }
             is Item.OfList -> when (action) {
                 "Clear done" -> { NoteStore.updateList(it.l.copy(items = it.l.items.filter { t -> !t.done })); show(id) }

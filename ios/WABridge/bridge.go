@@ -846,11 +846,26 @@ func Contacts() string {
 		Name string `json:"name"`
 	}
 	out := []contact{}
+	seen := map[string]bool{}
 	for j, info := range all {
-		if j.Server != types.DefaultUserServer || info.FullName == "" {
+		// the address book's name, else a business's (not a push name: everyone met in a group has one)
+		name := ""
+		for _, n := range []string{info.FullName, info.FirstName, info.BusinessName} {
+			if n = strings.TrimSpace(n); n != "" {
+				name = n
+				break
+			}
+		}
+		if name == "" {
 			continue
 		}
-		out = append(out, contact{j.String(), info.FullName})
+		// newer accounts keep many contacts under their LID: as a chat is keyed (the number when known)
+		chat := chatOf(c, j)
+		if chat.IsEmpty() || chat.Server == types.GroupServer || seen[chat.String()] {
+			continue
+		}
+		seen[chat.String()] = true
+		out = append(out, contact{chat.String(), name})
 	}
 	sort.Slice(out, func(a, b int) bool { return strings.ToLower(out[a].Name) < strings.ToLower(out[b].Name) })
 	b, _ := json.Marshal(out)
