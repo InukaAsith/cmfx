@@ -169,9 +169,10 @@ struct Note: Codable, Identifiable, Equatable {
         }
     }
 
-    /// Item k of the watch's note uid: its title (a new note, or renamed) or a line. Sent again when an answer was
-    /// lost: a line already here (the same text in its place) is not added twice. A line for a note not here was
-    /// deleted on the phone: gone on the watch too.
+    /// Item k of the watch's note uid: its title (a new note, or renamed) or a line, put in its place (a checklist
+    /// line ticked on the watch, a note turned into a list, come again as their new text). Sent again when an answer
+    /// was lost: the same text in the same place, nothing changes. A line for a note not here was deleted on the
+    /// phone: gone on the watch too.
     private func ownItem(_ uid: UInt16, _ k: Int, _ text: String) async {
         if k == 0 {
             if var n = store.note(watch: uid) {
@@ -183,7 +184,12 @@ struct Note: Codable, Identifiable, Equatable {
             return await out([ChatsProto.ownAck(uid, 0)])
         }
         guard var n = store.note(watch: uid) else { return await out([ChatsProto.ownGone(uid)]) }
-        if !(k - 1 < n.lines.count && n.lines[k - 1] == text) {
+        if k - 1 < n.lines.count {
+            if n.lines[k - 1] != text {
+                n.lines[k - 1] = text
+                store.update(n)
+            }
+        } else {
             n.lines.append(text)
             store.update(n)
         }

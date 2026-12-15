@@ -130,7 +130,13 @@ fun Theme(content: @Composable () -> Unit) {
         surfaceVariant = p.chip, primaryContainer = p.accentSoft, onPrimaryContainer = p.accent,
         secondaryContainer = p.accentSoft, onSecondaryContainer = p.accent, error = p.bad,
     )
-    CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(colorScheme = scheme, content = content) }
+    // text with no colour of its own takes the theme's (LocalContentColor is black outside a Surface: dark mode's
+    // words came out black)
+    CompositionLocalProvider(LocalPalette provides p) {
+        MaterialTheme(colorScheme = scheme) {
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.text, content = content)
+        }
+    }
 }
 
 // ---- icons: TwinDesk's 20×20 line drawings, and CMFX's own ----

@@ -327,12 +327,14 @@ object AtlasScene {
         val tiers = listOf(
             extra,
             items.filter { it.kind == Kind.LABEL && (it.cls == place || it.cls == waterName) },
+            // the places of interest next: a few bytes each, and what a scene cut at its size must never lose (the
+            // next scene round a drag would show a place the last one dropped, or drop one it showed)
+            pois(items.filter { it.kind == Kind.LABEL && isPOI(it.cls) }),
             items.filter { it.kind == Kind.AREA && it.cls == water },
             items.filter { it.kind == Kind.LINE && it.cls <= tertiary },
             items.filter { it.kind == Kind.AREA && it.cls == park },
             items.filter { it.kind == Kind.LINE && it.cls == minor },
             items.filter { it.kind == Kind.CARRIER && it.cls <= tertiary },
-            pois(items.filter { it.kind == Kind.LABEL && isPOI(it.cls) }),
             items.filter { it.kind == Kind.CARRIER && it.cls == minor },
             items.filter { it.kind == Kind.LINE && it.cls == waterway },
             items.filter { it.kind == Kind.LINE && it.cls == path },

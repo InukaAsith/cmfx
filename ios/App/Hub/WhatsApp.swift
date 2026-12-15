@@ -54,6 +54,8 @@ private struct WAContact: Decodable { let jid: String, name: String }
 private struct WAMsg: Decodable {
     let id: String?, fromMe: Bool, state: Int?, kind: Int, text: String, who: String?
     var react: String?
+    /// what it replies to: "who\u{1F}text"
+    var quote: String?
 }
 
 @MainActor @Observable final class WhatsAppService: WatchService {
@@ -453,6 +455,7 @@ private struct WAMsg: Decodable {
             // at once, from the chats on the phone; fresh ones follow when WhatsApp has synced
             startConnect()
             facesSent = []
+            kind = 0
             await sendList(quick: true)
         case .open(let id): await show(id)
         case .send(let id, let text): await send(id, text)
@@ -471,7 +474,10 @@ private struct WAMsg: Decodable {
             if !batch.isEmpty { await out(batch) }
         case .stop:
             voice = nil
-        case .filter: break
+        case .filter(let k):
+            // the watch's All / Chats / Groups
+            kind = min(max(k, 0), 2)
+            await sendList()
         case .replyTo(let idx):
             replyID = idx.flatMap { $0 < shown.count ? shown[$0].id : nil }
         case .react(let idx, let emoji):
@@ -509,6 +515,15 @@ private struct WAMsg: Decodable {
         return (try? JSONDecoder().decode([WAChat].self, from: Data(WabridgeChats().utf8))) ?? []
     }
 
+    /// The watch's list filter: 0 all, 1 chats with people, 2 groups.
+    private var kind = 0
+
+    /// The chats the watch's list shows: of its filter's kind.
+    private func listed() -> [WAChat] {
+        guard opened else { return [] }
+        return (try? JSONDecoder().decode([WAChat].self, from: Data(WabridgeChatsOf(kind).utf8))) ?? []
+    }
+
     private func messages(_ jid: String) -> [WAMsg] {
         (try? JSONDecoder().decode([WAMsg].self, from: Data(WabridgeMessages(jid).utf8))) ?? []
     }
@@ -534,21 +549,21 @@ private struct WAMsg: Decodable {
                 row.status = true
                 rows.append(row)
             }
-            for c in chats() {
+            for c in listed() {
                 names[c.jid] = c.name
                 rows.append(.init(id: ids.id(c.jid), unreadCount: c.unread, name: c.name, preview: c.preview))
             }
             if rows.allSatisfy({ $0.id == Self.info || $0.id == Self.newChat }) {
                 let syncing = watchSyncing
                 var row = ChatsProto.Row(id: Self.info, name: syncing ? "Syncing..." : "WhatsApp",
-                                         preview: syncing ? "Getting your chats" : connection == "disconnected" ? "Offline" : "No chats yet")
+                                         preview: syncing ? "Getting your chats" : connection == "disconnected" ? "Offline" : kind == 2 ? "No groups yet" : "No chats yet")
                 row.status = syncing
                 rows = [rows[0], row]
             }
         }
         // (a picker the watch shows ends with the usual list)
         await out([ChatsProto.picker("")] + ChatsProto.list(rows) + (quick ? ChatsProto.quick(Self.quick) : []))
-        if linked { sendFaces(chats().prefix(ChatsProto.maxRows).map(\.jid)) }
+        if linked { sendFaces(listed().prefix(ChatsProto.maxRows).map(\.jid)) }
     }
 
     /// The + button's picker: what was searched for (empty: everyone) and the page shown.
@@ -587,7 +602,9 @@ private struct WAMsg: Decodable {
     /// The watch shows a group's sender before the text.
     private func bubble(_ m: WAMsg) -> (me: Bool, kind: UInt8, text: String) {
         let who = m.who ?? ""
-        let text = m.fromMe || who.isEmpty ? m.text : (m.text.isEmpty ? who : who + ": " + m.text)
+        var text = m.fromMe || who.isEmpty ? m.text : (m.text.isEmpty ? who : who + ": " + m.text)
+        // a reply: what it answers first, for the watch's quote box (`\u{1E}who\u{1F}text\u{1E}`; a text bubble)
+        if let q = m.quote, !q.isEmpty, m.kind == 0 { text = "\u{1E}" + q + "\u{1E}" + text }
         return (m.fromMe, UInt8(clamping: m.kind), text)
     }
 

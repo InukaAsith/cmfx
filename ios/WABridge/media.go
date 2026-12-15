@@ -267,8 +267,15 @@ func SendReply(jid, text, id string) error {
 	if err != nil {
 		return err
 	}
+	who := "You"
+	if !fromMe {
+		who = shortName(displayName(c, chatOf(c, whose(c, to, false, sender)).String(), ""))
+		if who == "" {
+			who = shortName(own.name(jid))
+		}
+	}
 	own.add(msg{jid: jid, id: resp.ID, fromMe: true, kind: kindText, text: text, ts: resp.Timestamp,
-		group: to.Server == types.GroupServer}, true)
+		group: to.Server == types.GroupServer, quote: quoteLine(who, q)}, true)
 	return nil
 }
 

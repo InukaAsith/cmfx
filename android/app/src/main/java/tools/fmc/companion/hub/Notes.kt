@@ -207,7 +207,10 @@ object Notes : WatchService {
             return out(listOf(ChatsProto.ownAck(uid, 0)))
         }
         val n = NoteStore.note(watch = uid) ?: return out(listOf(ChatsProto.ownGone(uid)))
-        if (!(k - 1 < n.lines.size && n.lines[k - 1] == text)) NoteStore.update(n.copy(lines = n.lines + text))
+        // in its place (a checklist line ticked on the watch comes again as its new text); the same again: nothing
+        if (k - 1 < n.lines.size) {
+            if (n.lines[k - 1] != text) NoteStore.update(n.copy(lines = n.lines.toMutableList().also { it[k - 1] = text }))
+        } else NoteStore.update(n.copy(lines = n.lines + text))
         out(listOf(ChatsProto.ownAck(uid, k)))
     }
 

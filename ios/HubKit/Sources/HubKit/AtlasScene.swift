@@ -408,12 +408,14 @@ public enum AtlasScene {
             extra,
             // the areas' names first: a few bytes, and what says where the map is
             items.filter { $0.kind == .label && ($0.cls == place || $0.cls == waterName) },
+            // the places of interest next: a few bytes each, and what a scene cut at its size must never lose (the
+            // next scene round a drag would show a place the last one dropped, or drop one it showed)
+            pois(items.filter { $0.kind == .label && isPOI($0.cls) }),
             items.filter { $0.kind == .area && $0.cls == water },
             items.filter { $0.kind == .line && $0.cls <= tertiary },
             items.filter { $0.kind == .area && $0.cls == park },
             items.filter { $0.kind == .line && $0.cls == minor },
             items.filter { $0.kind == .carrier && $0.cls <= tertiary },
-            pois(items.filter { $0.kind == .label && isPOI($0.cls) }),
             items.filter { $0.kind == .carrier && $0.cls == minor },
             items.filter { $0.kind == .line && $0.cls == waterway },
             items.filter { $0.kind == .line && $0.cls == path },

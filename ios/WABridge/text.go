@@ -131,3 +131,38 @@ func content(m *waE2E.Message) (kind int, text string, ok bool) {
 	}
 	return 0, "", false
 }
+
+// quoteLine: a reply's quote as stored, "who\x1Ftext": the name to 16 characters, the text to 32 (the watch's message
+// holds 120 bytes, the reply's own text the rest).
+func quoteLine(who, text string) string {
+	cut := func(s string, n int) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if r := []rune(s); len(r) > n {
+			return strings.TrimSpace(string(r[:n-1])) + "\u2026"
+		}
+		return s
+	}
+	return cut(who, 16) + "\x1f" + cut(text, 32)
+}
+
+// contextOf: the ContextInfo of a message that can reply (text, media).
+func contextOf(m *waE2E.Message) *waE2E.ContextInfo {
+	m = unwrap(m)
+	switch {
+	case m == nil:
+		return nil
+	case m.ExtendedTextMessage != nil:
+		return m.GetExtendedTextMessage().GetContextInfo()
+	case m.ImageMessage != nil:
+		return m.GetImageMessage().GetContextInfo()
+	case m.VideoMessage != nil:
+		return m.GetVideoMessage().GetContextInfo()
+	case m.AudioMessage != nil:
+		return m.GetAudioMessage().GetContextInfo()
+	case m.StickerMessage != nil:
+		return m.GetStickerMessage().GetContextInfo()
+	case m.DocumentMessage != nil:
+		return m.GetDocumentMessage().GetContextInfo()
+	}
+	return nil
+}

@@ -14,6 +14,7 @@ public abstract class Wabridge {
     public static String pairPhone(String phone) throws Exception { throw none(); }
     public static void logout() throws Exception { throw none(); }
     public static String chats() { return "[]"; }
+    public static String chatsOf(long kind) { return "[]"; }
     public static String messages(String jid) { return "[]"; }
     public static void send(String jid, String text) throws Exception { throw none(); }
     public static void markRead(String jid) {}

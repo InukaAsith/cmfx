@@ -48,6 +48,7 @@ type msg struct {
 	group       bool
 	state       int    // ours: 0 sent, 1 delivered, 2 read
 	media       []byte // a sticker's or photo's message (protobuf)
+	quote       string // what it replies to: "who\x1Ftext", short (quoteOf)
 }
 
 func openStore(path string) (*store, error) {
@@ -66,6 +67,8 @@ func openStore(path string) (*store, error) {
 	db.Exec(`ALTER TABLE msgs ADD COLUMN media BLOB`)
 	// and the reaction on it (an emoji; the latest, theirs or ours)
 	db.Exec(`ALTER TABLE msgs ADD COLUMN react TEXT NOT NULL DEFAULT ''`)
+	// and what it replies to: "who\x1Ftext" (quote)
+	db.Exec(`ALTER TABLE msgs ADD COLUMN quote TEXT NOT NULL DEFAULT ''`)
 	return &store{db}, nil
 }
 
@@ -87,9 +90,9 @@ func preview(m msg) string {
 // live: counts as unread when it is not ours.
 func (s *store) add(m msg, live bool) bool {
 	unread := live && !m.fromMe
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO msgs (jid, id, from_me, kind, text, sender, who, ts, unread, state, media)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.jid, m.id, m.fromMe, m.kind, m.text, m.sender, m.who, m.ts.Unix(),
-		unread || m.unread, m.state, m.media)
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO msgs (jid, id, from_me, kind, text, sender, who, ts, unread, state, media, quote)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.jid, m.id, m.fromMe, m.kind, m.text, m.sender, m.who, m.ts.Unix(),
+		unread || m.unread, m.state, m.media, m.quote)
 	if err == nil && len(m.media) > 0 {
 		// saved before pictures were kept: the sticker or photo can be downloaded now
 		s.db.Exec(`UPDATE msgs SET media = ? WHERE jid = ? AND id = ? AND media IS NULL`, m.media, m.jid, m.id)
@@ -141,9 +144,17 @@ type chatRow struct {
 	Time    int64  `json:"time"`
 }
 
-func (s *store) chats(n int) []chatRow {
+// chats: the newest n; kind 0 all, 1 people only (no groups), 2 groups only.
+func (s *store) chats(n, kind int) []chatRow {
 	out := []chatRow{}
-	rows, err := s.db.Query(`SELECT jid, name, unread, preview, ts FROM chats WHERE ts > 0 ORDER BY ts DESC LIMIT ?`, n)
+	where := ""
+	switch kind {
+	case 1:
+		where = ` AND jid NOT LIKE '%@g.us'`
+	case 2:
+		where = ` AND jid LIKE '%@g.us'`
+	}
+	rows, err := s.db.Query(`SELECT jid, name, unread, preview, ts FROM chats WHERE ts > 0`+where+` ORDER BY ts DESC LIMIT ?`, n)
 	if err != nil {
 		return out
 	}
@@ -166,6 +177,8 @@ type msgRow struct {
 	Who    string `json:"who,omitempty"`
 	Time   int64  `json:"time"`
 	React  string `json:"react,omitempty"`
+	// what it replies to: "who\x1Ftext" (the phone puts it before the text for the watch's bubble)
+	Quote string `json:"quote,omitempty"`
 }
 
 // react: the reaction on a message (empty: taken back).
@@ -216,8 +229,8 @@ func (s *store) quoted(jid, id string) (text string, kind int, fromMe bool, send
 // messages: the last n, oldest first.
 func (s *store) messages(jid string, n int) []msgRow {
 	out := []msgRow{}
-	rows, err := s.db.Query(`SELECT id, from_me, state, kind, text, who, ts, react FROM
-		(SELECT id, from_me, state, kind, text, who, ts, react, rowid r FROM msgs WHERE jid = ? ORDER BY ts DESC, rowid DESC LIMIT ?)
+	rows, err := s.db.Query(`SELECT id, from_me, state, kind, text, who, ts, react, quote FROM
+		(SELECT id, from_me, state, kind, text, who, ts, react, quote, rowid r FROM msgs WHERE jid = ? ORDER BY ts DESC, rowid DESC LIMIT ?)
 		ORDER BY ts, r`, jid, n)
 	if err != nil {
 		return out
@@ -225,7 +238,7 @@ func (s *store) messages(jid string, n int) []msgRow {
 	defer rows.Close()
 	for rows.Next() {
 		var m msgRow
-		if rows.Scan(&m.ID, &m.FromMe, &m.State, &m.Kind, &m.Text, &m.Who, &m.Time, &m.React) == nil {
+		if rows.Scan(&m.ID, &m.FromMe, &m.State, &m.Kind, &m.Text, &m.Who, &m.Time, &m.React, &m.Quote) == nil {
 			out = append(out, m)
 		}
 	}

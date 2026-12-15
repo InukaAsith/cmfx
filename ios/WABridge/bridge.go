@@ -303,6 +303,11 @@ func reset() {
 
 // Chats: the newest 12 chats as JSON, [{jid, name, unread, preview, time}].
 func Chats() string {
+	return ChatsOf(0)
+}
+
+// ChatsOf: as Chats, of one kind: 0 all, 1 chats with people (no groups), 2 groups (the watch's All / Chats / Groups).
+func ChatsOf(kind int) string {
 	c := client()
 	mu.Lock()
 	s := own
@@ -312,7 +317,7 @@ func Chats() string {
 	}
 	// archived chats stay off the watch, as in WhatsApp's own list
 	rows := []chatRow{}
-	for _, r := range s.chats(maxChats + 24) {
+	for _, r := range s.chats(maxChats+24, kind) {
 		if len(rows) == maxChats {
 			break
 		}
@@ -687,6 +692,7 @@ func keepMessage(c *whatsmeow.Client, e *events.Message, live bool) (msg, bool) 
 		m.sender = e.Info.Sender.ToNonAD().String()
 		m.who = shortName(displayName(c, chatOf(c, e.Info.Sender).String(), e.Info.PushName))
 	}
+	m.quote = quoteOf(c, e.Message)
 	if !own.add(m, live) {
 		return msg{}, false
 	}
@@ -892,4 +898,35 @@ func Contacts() string {
 	sort.Slice(out, func(a, b int) bool { return strings.ToLower(out[a].Name) < strings.ToLower(out[b].Name) })
 	b, _ := json.Marshal(out)
 	return string(b)
+}
+
+// quoteOf: what a message replies to, as quoteLine has it ("" not a reply): who wrote it ("You": us) and its text.
+func quoteOf(c *whatsmeow.Client, m *waE2E.Message) string {
+	ci := contextOf(m)
+	if ci == nil || ci.GetQuotedMessage() == nil {
+		return ""
+	}
+	kind, text, ok := content(ci.GetQuotedMessage())
+	if !ok {
+		return ""
+	}
+	if text == "" {
+		text = kindName(kind)
+	}
+	who := ""
+	if p, err := types.ParseJID(ci.GetParticipant()); err == nil && !p.IsEmpty() {
+		p = p.ToNonAD()
+		switch {
+		case c != nil && c.Store.ID != nil && p.User == c.Store.ID.User,
+			c != nil && !c.Store.LID.IsEmpty() && p.User == c.Store.LID.User:
+			who = "You"
+		case c != nil:
+			pn := chatOf(c, p)
+			who = shortName(displayName(c, pn.String(), ""))
+			if who == "" && pn.Server == types.DefaultUserServer {
+				who = "+" + pn.User
+			}
+		}
+	}
+	return quoteLine(who, text)
 }

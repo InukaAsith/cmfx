@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestOpenAndStore(t *testing.T) {
@@ -79,5 +82,24 @@ func TestStaleOnlyWhileCatchingUp(t *testing.T) {
 	mu.Unlock()
 	if stale(time.Now().Add(-48 * time.Hour)) {
 		t.Fatal("synced: a live event is never stale")
+	}
+}
+
+func TestQuoteLineIsShort(t *testing.T) {
+	q := quoteLine("Alexandra Montgomery-Smith", "a very long message that goes on and on past what the watch shows")
+	who, text, ok := strings.Cut(q, "\x1f")
+	if !ok || len([]rune(who)) > 16 || len([]rune(text)) > 32 || !strings.HasSuffix(text, "…") {
+		t.Fatalf("quoteLine = %q", q)
+	}
+}
+
+func TestQuoteOfReply(t *testing.T) {
+	m := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("yes"),
+		ContextInfo: &waE2E.ContextInfo{QuotedMessage: &waE2E.Message{Conversation: proto.String("coming?")}}}}
+	if q := quoteOf(nil, m); q != "\x1fcoming?" {
+		t.Fatalf("quoteOf = %q", q)
+	}
+	if q := quoteOf(nil, &waE2E.Message{Conversation: proto.String("hi")}); q != "" {
+		t.Fatalf("not a reply: %q", q)
 	}
 }

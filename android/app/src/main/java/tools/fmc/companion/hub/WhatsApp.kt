@@ -298,7 +298,7 @@ object WhatsApp : WatchService {
     /** One job at a time: a chat's H and M messages must not interleave with another's. */
     private fun enqueue(job: suspend () -> Unit) { Hub.scope.launch(one) { chain.withLock { job() } } }
 
-    private class Msg(val id: String?, val fromMe: Boolean, val state: Int, val kind: Int, val text: String, val who: String, var react: String)
+    private class Msg(val id: String?, val fromMe: Boolean, val state: Int, val kind: Int, val text: String, val who: String, var react: String, val quote: String = "")
     private class Chat(val jid: String, val name: String, val unread: Int, val preview: String)
 
     private suspend fun handle(ask: ChatsProto.Ask) {
@@ -310,7 +310,9 @@ object WhatsApp : WatchService {
             return
         }
         when (ask) {
-            is ChatsProto.Ask.Ready -> { startConnect(); facesSent.clear(); sendList(true) }
+            is ChatsProto.Ask.Ready -> { startConnect(); facesSent.clear(); kind = 0; sendList(true) }
+            // the watch's All / Chats / Groups
+            is ChatsProto.Ask.Filter -> { kind = ask.tab.coerceIn(0, 2); sendList() }
             is ChatsProto.Ask.Open -> show(ask.id)
             is ChatsProto.Ask.Send -> send(ask.id, ask.text)
             is ChatsProto.Ask.Tap -> {
@@ -351,6 +353,15 @@ object WhatsApp : WatchService {
         }
     }
 
+    /** The watch's list filter: 0 all, 1 chats with people, 2 groups. */
+    private var kind = 0
+
+    /** The chats the watch's list shows: of its filter's kind. */
+    private fun listed(): List<Chat> = if (!opened) emptyList() else runCatching {
+        val a = JSONArray(Wabridge.chatsOf(kind.toLong()))
+        (0 until a.length()).map { a.getJSONObject(it).let { c -> Chat(c.getString("jid"), c.optString("name"), c.optInt("unread"), c.optString("preview")) } }
+    }.getOrDefault(emptyList())
+
     private fun chats(): List<Chat> = if (!opened) emptyList() else runCatching {
         val a = JSONArray(Wabridge.chats())
         (0 until a.length()).map { a.getJSONObject(it).let { c -> Chat(c.getString("jid"), c.optString("name"), c.optInt("unread"), c.optString("preview")) } }
@@ -362,13 +373,13 @@ object WhatsApp : WatchService {
     }.getOrDefault(emptyList())
 
     private fun msg(o: JSONObject) = Msg(o.optString("id").ifEmpty { null }, o.optBoolean("fromMe"), o.optInt("state"), o.optInt("kind"),
-        o.optString("text"), o.optString("who"), o.optString("react"))
+        o.optString("text"), o.optString("who"), o.optString("react"), o.optString("quote"))
 
     private val watchSyncing: Boolean get() { val st = state(); return st == "connected" || (st != "synced" && connecting != null) }
 
     private suspend fun sendList(withQuick: Boolean = false) {
         var rows = mutableListOf<ChatsProto.Row>()
-        val cs = chats()
+        val cs = listed()
         if (!linked) rows += ChatsProto.Row(INFO, name = "WhatsApp", preview = "Link it in CMFX on the phone")
         else {
             rows += ChatsProto.Row(NEW_CHAT, name = "New chat", preview = "Choose a contact", isNew = true)
@@ -420,7 +431,9 @@ object WhatsApp : WatchService {
 
     private fun bubble(m: Msg): ChatsProto.Bubble {
         val text = if (m.fromMe || m.who.isEmpty()) m.text else if (m.text.isEmpty()) m.who else "${m.who}: ${m.text}"
-        return ChatsProto.Bubble(m.fromMe, m.kind.coerceIn(0, 255), text)
+        // a reply: what it answers first, for the watch's quote box (\u001Ewho\u001Ftext\u001E; a text bubble)
+        val quoted = if (m.quote.isNotEmpty() && m.kind == 0) "\u001E${m.quote}\u001E$text" else text
+        return ChatsProto.Bubble(m.fromMe, m.kind.coerceIn(0, 255), quoted)
     }
 
     private var shown: MutableList<Msg> = mutableListOf()
