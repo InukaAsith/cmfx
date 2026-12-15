@@ -336,6 +336,9 @@ object Atlas : WatchService {
                 val rows = nav.alternativeRows.map { AtlasProto.Alt(it.secs, it.metres, eta(it.secs), it.via) }
                 val lines = nav.alternativeLines.map { ln -> ln.map { xy(it.first, it.second) } }
                 runCatching { Hub.send(app, AtlasProto.alternatives(rows) + AtlasProto.altLines(lines)) }
+                // their map, as wide as they go (the one there was may cover only the start of a long way)
+                val all = lines.flatten()
+                if (all.isNotEmpty()) picture(id) { lineMap(all, me = all.first(), tall = 190) }
                 return
             }
             if (alt != null) nav.choose(alt)
@@ -364,8 +367,17 @@ object Atlas : WatchService {
         frame = nav.frame
         val ln = nav.coords.map { AtlasScene.xy(it, nav.frame) }
         if (ln.isEmpty()) return
-        val mid = box(ln)
-        picture(id) { scene(mid, 0.0 to 0.0) }
+        picture(id) { lineMap(ln, me = 0.0 to 0.0, tall = 230) }
+    }
+
+    /** The map under a route or the ways to pick from (frame metres): round their middle, of the kind the watch's view
+     *  of them wants (atlas ui.rs route_view / pick_view, `level`): close, wide past ~1.6 km across, far past ~4.8 km,
+     *  so a long bus ride's whole way has its roads. [tall]: the view's height, px. */
+    private suspend fun lineMap(pts: List<Pt>, me: Pt, tall: Int): List<ByteArray>? {
+        val w = (pts.maxOf { it.first } - pts.minOf { it.first }).coerceAtLeast(1.0)
+        val h = (pts.maxOf { it.second } - pts.minOf { it.second }).coerceAtLeast(1.0)
+        val k = minOf(300 * 256 / w, tall * 256 / h)
+        return scene(box(pts), me, wide = k < 48, far = k < 16)
     }
 
     private suspend fun ways(to: Place) = coroutineScope {

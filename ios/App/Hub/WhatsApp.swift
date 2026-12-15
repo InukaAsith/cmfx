@@ -681,6 +681,11 @@ private struct WAMsg: Decodable {
         } else if open == id {
             // the watch added its own bubble at the end; it is in the store now, with its id for receipts
             shown = Array(messages(jid).suffix(ChatsProto.maxMsgs))
+            // a reply: the watch's bubble has no quote of its own; it gets what it answers
+            if quote != nil, let i = shown.indices.last, shown[i].fromMe, !(shown[i].quote ?? "").isEmpty {
+                let b = bubble(shown[i])
+                await out([ChatsProto.message(i, me: b.me, state: shown[i].state ?? 0, kind: b.kind, b.text)])
+            }
         }
         await sendList()
     }

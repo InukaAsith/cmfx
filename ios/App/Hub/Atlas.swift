@@ -484,6 +484,9 @@ import WireKit
                 }
                 let lines = nav.alternativeLines.map { $0.map(xy) }
                 try? await Hub.shared.send(Self.app, AtlasProto.alternatives(rows) + AtlasProto.altLines(lines))
+                // their map, as wide as they go (the one there was may cover only the start of a long way)
+                let all = lines.flatMap { $0 }
+                if let first = all.first { picture(id) { await self.lineMap(all, me: first, tall: 190) } }
                 return
             }
             if let alt { nav.choose(alt) }
@@ -525,10 +528,18 @@ import WireKit
         // the route's map, in its frame, round the middle of it
         frame = nav.frame
         let line = nav.coords.map { AtlasScene.xy(($0.latitude, $0.longitude), (nav.frame.latitude, nav.frame.longitude)) }
-        let xs = line.map(\.0), ys = line.map(\.1)
-        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return }
-        let mid = ((x0 + x1) / 2, (y0 + y1) / 2)
-        picture(id) { await self.scene(round: mid, me: (0, 0)) }
+        guard !line.isEmpty else { return }
+        picture(id) { await self.lineMap(line, me: (0, 0), tall: 230) }
+    }
+
+    /// The map under a route or the ways to pick from (frame metres): round their middle, of the kind the watch's
+    /// view of them wants (atlas ui.rs route_view / pick_view, `level`): close, wide past ~1.6 km across, far past
+    /// ~4.8 km, so a long bus ride's whole way has its roads. `tall`: the view's height, px.
+    private func lineMap(_ pts: [(Double, Double)], me: (Double, Double), tall: Double) async -> [Data]? {
+        let xs = pts.map(\.0), ys = pts.map(\.1)
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return nil }
+        let k = min(300 * 256 / max(x1 - x0, 1), tall * 256 / max(y1 - y0, 1))
+        return await scene(round: ((x0 + x1) / 2, (y0 + y1) / 2), me: me, wide: k < 48, far: k < 16)
     }
 
     /// Car, bike and foot to `item`, each sent as it is known.

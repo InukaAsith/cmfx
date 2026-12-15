@@ -474,7 +474,15 @@ object WhatsApp : WatchService {
         replyID = null
         val err = go { runCatching { if (quote != null) Wabridge.sendReply(jid, text, quote) else Wabridge.send(jid, text) }.exceptionOrNull()?.message }
         if (err != null) { ui { it.copy(status = err) }; out(listOf(ChatsProto.append(text = "Not sent: $err"))) }
-        else if (open == id) shown = messages(jid).takeLast(ChatsProto.maxMsgs).toMutableList()
+        else if (open == id) {
+            shown = messages(jid).takeLast(ChatsProto.maxMsgs).toMutableList()
+            // a reply: the watch's bubble has no quote of its own; it gets what it answers
+            val i = shown.lastIndex
+            if (quote != null && i >= 0 && shown[i].fromMe && shown[i].quote.isNotEmpty()) {
+                val b = bubble(shown[i])
+                out(listOf(ChatsProto.message(i, b.me, shown[i].state, b.kind, b.text)))
+            }
+        }
         sendList()
     }
 
