@@ -269,7 +269,7 @@ public enum ChatsProto {
             credit = (n, room)
         }
 
-        /// What may go now; `E` once all went.
+        /// What may go now; `E` once the watch has all of it.
         public mutating func take() -> [Data] {
             var out: [Data] = []
             sent = max(sent, credit.next)
@@ -277,7 +277,8 @@ public enum ChatsProto {
                 out.append(blocks[sent])
                 sent += 1
             }
-            if sent == blocks.count, !ended {
+            // the end only once the watch has every block: an `E` while one is lost ended the note at the gap
+            if sent == blocks.count, credit.next >= blocks.count, !ended {
                 ended = true
                 out.append(ChatsProto.voiceEnd)
             }

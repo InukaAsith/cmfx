@@ -36,6 +36,35 @@ public enum VoiceProto {
         return Data([UInt8(ascii: "~"), kind.rawValue]) + d
     }
 
+    /// The blocks in order by their seq: a block again (or late) is left out, and a gap (blocks the watch dropped or
+    /// that never came) is filled with the last block fading, so what follows keeps its time (stitched straight on,
+    /// a recording stutters).
+    public struct Order: Sendable {
+        var next: UInt16?
+        var last: [Int16] = []
+        public init() {}
+
+        /// The samples to add for block `seq`, gap first; none for one seen already.
+        public mutating func take(_ seq: UInt16, _ pcm: [Int16]) -> [Int16] {
+            var out: [Int16] = []
+            if let n = next {
+                let d = Int(Int16(bitPattern: seq &- n))
+                if d < 0 { return [] }
+                // (past ~1 s a new start, not a gap)
+                if d <= 32 {
+                    var g = 1.0
+                    for _ in 0..<d {
+                        g *= 0.5
+                        out += last.map { Int16(Double($0) * g) }
+                    }
+                }
+            }
+            next = seq &+ 1
+            last = pcm
+            return out + pcm
+        }
+    }
+
     /// One block → its samples.
     public static func decode(_ block: Data) -> [Int16] {
         let b = [UInt8](block)

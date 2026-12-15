@@ -307,6 +307,31 @@ object VoiceProto {
         return bytes('~'.code, kind) + full.copyOfRange(start, full.size)
     }
 
+    /** The blocks in order by their seq: a block again (or late) is left out, and a gap (blocks the watch dropped or
+     *  that never came) is filled with the last block fading, so what follows keeps its time (stitched straight on,
+     *  a recording stutters). */
+    class Order {
+        private var next: Int? = null
+        private var last = ShortArray(0)
+
+        /** The samples to add for block [seq], gap first; none for one seen already. */
+        fun take(seq: Int, pcm: ShortArray): ShortArray {
+            val out = ArrayList<Short>()
+            next?.let { n ->
+                val d = ((seq - n) and 0xFFFF).toShort().toInt()
+                if (d < 0) return ShortArray(0)
+                // (past ~1 s a new start, not a gap)
+                if (d <= 32) {
+                    var g = 1.0
+                    repeat(d) { g *= 0.5; for (v in last) out += (v * g).toInt().toShort() }
+                }
+            }
+            next = (seq + 1) and 0xFFFF
+            last = pcm
+            return if (out.isEmpty()) pcm else out.toShortArray() + pcm
+        }
+    }
+
     fun decode(block: ByteArray): ShortArray {
         if (block.size < 3 || block.u8(2) > 88) return ShortArray(0)
         var p = block.u16(0).toShort().toInt(); var i = block.u8(2)

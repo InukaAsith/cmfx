@@ -41,6 +41,8 @@ object Dictation {
     private var wav: RandomAccessFile? = null
     private var wavFile: File? = null
     private var samples = 0
+    /** the watch's blocks in order, its gaps filled */
+    private var order = VoiceProto.Order()
     private var heard = ""
     private var sent = ""
     private var sentAt = 0L
@@ -58,7 +60,7 @@ object Dictation {
         main.post {
             when (ask) {
                 is VoiceProto.Ask.Start -> start(name, ask.record)
-                is VoiceProto.Ask.Audio -> audio(ask.block)
+                is VoiceProto.Ask.Audio -> audio(ask.seq, ask.block)
                 VoiceProto.Ask.End -> end()
                 VoiceProto.Ask.Cancel -> stop(keepFile = false)
             }
@@ -71,6 +73,7 @@ object Dictation {
         app = name
         record = rec
         heard = ""; sent = ""; samples = 0
+        order = VoiceProto.Order()
         ended = false; finished = false
         note = if (rec && name == WhatsApp.app) ShortArrayBuilder() else null
         if (rec && note == null) openFile()
@@ -117,9 +120,9 @@ object Dictation {
         })
     }
 
-    private fun audio(block: ByteArray) {
+    private fun audio(seq: Int, block: ByteArray) {
         if (app == null || ended) return
-        val pcm = VoiceProto.decode(block)
+        val pcm = order.take(seq, VoiceProto.decode(block))
         if (pcm.isEmpty()) return
         samples += pcm.size
         note?.add(pcm)

@@ -69,6 +69,8 @@ func openStore(path string) (*store, error) {
 	db.Exec(`ALTER TABLE msgs ADD COLUMN react TEXT NOT NULL DEFAULT ''`)
 	// and what it replies to: "who\x1Ftext" (quote)
 	db.Exec(`ALTER TABLE msgs ADD COLUMN quote TEXT NOT NULL DEFAULT ''`)
+	// a contact's last seen (unix seconds) as WhatsApp last said it
+	db.Exec(`ALTER TABLE chats ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`)
 	return &store{db}, nil
 }
 
@@ -124,6 +126,17 @@ func (s *store) setName(jid, name string) {
 		return
 	}
 	s.db.Exec(`INSERT INTO chats (jid, name) VALUES (?, ?) ON CONFLICT (jid) DO UPDATE SET name = excluded.name`, jid, name)
+}
+
+// setSeen: jid's last seen, kept for the next time its chat opens.
+func (s *store) setSeen(jid string, t int64) {
+	s.db.Exec(`INSERT INTO chats (jid, seen) VALUES (?, ?) ON CONFLICT (jid) DO UPDATE SET seen = excluded.seen`, jid, t)
+}
+
+func (s *store) lastSeen(jid string) int64 {
+	var t int64
+	s.db.QueryRow(`SELECT seen FROM chats WHERE jid = ?`, jid).Scan(&t)
+	return t
 }
 
 func (s *store) name(jid string) string {

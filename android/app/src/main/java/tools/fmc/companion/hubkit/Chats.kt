@@ -287,7 +287,8 @@ object ChatsProto {
             val out = mutableListOf<ByteArray>()
             sent = maxOf(sent, cNext)
             while (sent < blocks.size && sent < cNext + cRoom) out += blocks[sent++]
-            if (sent == blocks.size && !ended) { ended = true; out += voiceEnd }
+            // the end only once the watch has every block: an `E` while one is lost ended the note at the gap
+            if (sent == blocks.size && cNext >= blocks.size && !ended) { ended = true; out += voiceEnd }
             return out
         }
     }

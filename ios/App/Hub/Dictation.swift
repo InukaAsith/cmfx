@@ -19,6 +19,8 @@ import UIKit
     private var file: AVAudioFile?
     private var fileURL: URL?
     private var samples = 0
+    /// the watch's blocks in order, its gaps filled
+    private var order = VoiceProto.Order()
     private var heard = ""
     private var sentAt = Date.distantPast
     private var sent = ""
@@ -40,7 +42,7 @@ import UIKit
         guard let ask = VoiceProto.parse(m) else { return }
         switch ask {
         case .start(let rec): start(name, record: rec)
-        case .audio(_, let block): audio(block)
+        case .audio(let seq, let block): audio(seq, block)
         case .end: end()
         case .cancel: stop(keepFile: false)
         }
@@ -52,6 +54,7 @@ import UIKit
         app = name
         record = rec
         heard = ""; sent = ""; samples = 0
+        order = VoiceProto.Order()
         ended = false; finished = false
         bg = UIApplication.shared.beginBackgroundTask(withName: "dictation")
         note = rec && name == WhatsAppService.app ? [] : nil
@@ -97,9 +100,9 @@ import UIKit
         }
     }
 
-    private func audio(_ block: Data) {
+    private func audio(_ seq: UInt16, _ block: Data) {
         guard app != nil, !ended else { return }
-        let pcm = VoiceProto.decode(block)
+        let pcm = order.take(seq, VoiceProto.decode(block))
         guard !pcm.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pcm.count))
         else { return }
         buf.frameLength = AVAudioFrameCount(pcm.count)

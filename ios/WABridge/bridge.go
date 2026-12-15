@@ -513,6 +513,13 @@ func handle(c *whatsmeow.Client, evt any) {
 			seenMu.Lock()
 			seen[chat.String()] = e.LastSeen.Unix()
 			seenMu.Unlock()
+			// kept: the next time the chat opens (after a relaunch too) it shows before WhatsApp answers again
+			mu.Lock()
+			s := own
+			mu.Unlock()
+			if s != nil {
+				s.setSeen(chat.String(), e.LastSeen.Unix())
+			}
 		}
 		if l := current(); !chat.IsEmpty() && l != nil {
 			l.OnPresence(chat.String(), !e.Unavailable)
@@ -589,8 +596,14 @@ func Watch(jid string) {
 	}
 	ctx, cancel := timeout(10 * time.Second)
 	defer cancel()
-	if c.SendPresence(ctx, types.PresenceAvailable) == nil {
-		c.SubscribePresence(ctx, j)
+	// asked even when our own presence can't go (no push name yet): WhatsApp may still answer with their last seen
+	_ = c.SendPresence(ctx, types.PresenceAvailable)
+	_ = c.SubscribePresence(ctx, j)
+	// and under their LID too: WhatsApp now sends many contacts' presence from that
+	if c.Store.LIDs != nil {
+		if lid, err := c.Store.LIDs.GetLIDForPN(ctx, j); err == nil && !lid.IsEmpty() {
+			_ = c.SubscribePresence(ctx, lid)
+		}
 	}
 }
 
@@ -824,8 +837,18 @@ var (
 // not for those who hide it).
 func LastSeen(jid string) int64 {
 	seenMu.Lock()
-	defer seenMu.Unlock()
-	return seen[jid]
+	t := seen[jid]
+	seenMu.Unlock()
+	if t > 0 {
+		return t
+	}
+	mu.Lock()
+	s := own
+	mu.Unlock()
+	if s == nil {
+		return 0
+	}
+	return s.lastSeen(jid)
 }
 
 // Avatar: jid's profile picture, the small preview WhatsApp keeps (a jpeg of ~96 px), nil without one.
