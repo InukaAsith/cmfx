@@ -69,6 +69,8 @@ var (
 	catchTotal, catchDone, catchTold int
 	// a chat with a fresh message from someone else during the catch-up (one buzz when it is done), "" none
 	caughtChat string
+	// when this connection's catch-up began (unix seconds): its gaps' id
+	catchStart int64
 )
 
 var errNotOpen = errors.New("the WhatsApp bridge is not open")
@@ -193,7 +195,7 @@ func Connect() error {
 		return nil
 	}
 	mu.Lock()
-	synced, caughtChat = false, ""
+	synced, caughtChat, catchStart = false, "", time.Now().Unix()
 	mu.Unlock()
 	return c.Connect()
 }
@@ -446,7 +448,9 @@ func handle(c *whatsmeow.Client, evt any) {
 		}
 	case *events.Message:
 		if stale(e.Info.Timestamp) {
-			// caught up after a long gap: older than the last few hours, nothing kept (and no store work for it)
+			// caught up after a long gap: older than the last few hours, not kept; the chat shows where it was
+			// left out (a gap bar on the watch), so older messages before it aren't taken for the latest
+			markGap(c, e)
 			return
 		}
 		if archived(c, chatOf(c, e.Info.Chat).String()) {
@@ -509,6 +513,24 @@ func handle(c *whatsmeow.Client, evt any) {
 			l.OnPresence(chat.String(), !e.Unavailable)
 		}
 	}
+}
+
+// markGap: a stale message with something to show (not an edit, a deletion or a reaction) leaves a gap in its chat.
+func markGap(c *whatsmeow.Client, e *events.Message) {
+	if e.Message == nil || e.IsEdit || e.Message.GetProtocolMessage() != nil || e.Message.GetReactionMessage() != nil {
+		return
+	}
+	if _, _, ok := content(e.Message); !ok {
+		return
+	}
+	chat := chatOf(c, e.Info.Chat)
+	if chat.IsEmpty() || archived(c, chat.String()) {
+		return
+	}
+	mu.Lock()
+	catch := catchStart
+	mu.Unlock()
+	own.gap(chat.String(), catch, e.Info.Timestamp)
 }
 
 // stale: an event the offline catch-up brings that is older than `fresh` (live ones always count).

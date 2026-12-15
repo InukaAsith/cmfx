@@ -8,13 +8,18 @@ import (
 )
 
 // Message kinds on the watch (the chats app): text, sticker, photo, voice (its text the length, "0:12"; the watch
-// plays it). Everything else is text with a label. (3 and 4 are Notes' to-dos.)
+// plays it). Everything else is text with a label. (3 and 4 are Notes' to-dos.) A gap: where the offline catch-up
+// left messages out (the watch draws a dotted bar with its text; an older watch a plain bubble).
 const (
 	kindText    = 0
 	kindSticker = 1
 	kindPhoto   = 2
 	kindVoice   = 5
+	kindGap     = 6
 )
+
+// gapText: the note on a gap's bar.
+const gapText = "Older messages not synced"
 
 // length: seconds as "m:ss".
 func length(s uint32) string {

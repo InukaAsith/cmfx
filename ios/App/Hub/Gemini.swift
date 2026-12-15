@@ -7,21 +7,32 @@ import UIKit
 
 @MainActor @Observable final class GeminiService: WatchService {
     static let app = "Gemini"
-    /// The defaults: the fast, small model with as little thinking as it allows.
-    static let defaultModel = "gemini-3.5-flash-lite", defaultEffort = Effort.minimal
-    /// The page's pickers.
-    var model = UserDefaults.standard.string(forKey: "gemini-model") ?? GeminiService.defaultModel {
-        didSet { UserDefaults.standard.set(model, forKey: "gemini-model") }
+    /// The free tier's models (aistudio.google.com/docs/pricing, December 2026), best first: id, the watch's name.
+    static let free: [(id: String, name: String)] = [
+        ("gemini-4-hydrogen", "4 Hydrogen"), ("gemini-3.8-flash", "3.8 Flash"),
+        ("gemini-3.6-flash", "3.6 Flash"), ("gemini-3.5-flash-lite", "3.5 Flash-Lite"),
+    ]
+    /// The defaults: the newest free Flash, thinking a little.
+    static let defaultModel = "gemini-3.8-flash", defaultEffort = Effort.low
+    /// The page's pickers. A model no longer on the free tier goes back to the default; an effort the model does not
+    /// take moves to the nearest it does.
+    var model = UserDefaults.standard.string(forKey: "gemini-model")
+        .flatMap { m in GeminiService.free.contains { $0.id == m } ? m : nil } ?? GeminiService.defaultModel {
+        didSet {
+            UserDefaults.standard.set(model, forKey: "gemini-model")
+            effort = Self.fit(effort, model)
+        }
     }
-    var effort = UserDefaults.standard.string(forKey: "gemini-effort").flatMap(Effort.init) ?? GeminiService.defaultEffort {
+    var effort = GeminiService.fit(UserDefaults.standard.string(forKey: "gemini-effort").flatMap(Effort.init) ?? GeminiService.defaultEffort,
+                                   UserDefaults.standard.string(forKey: "gemini-model") ?? GeminiService.defaultModel) {
         didSet { UserDefaults.standard.set(effort.rawValue, forKey: "gemini-effort") }
     }
-    /// The models the key can stream answers from (`models.list`), for the picker; the chosen one is always in it.
-    private(set) var models: [String] = []
+    /// The models to pick from: the free ones.
+    var models: [String] { Self.free.map(\.id) }
 
     /// Gemini's `thinkingLevel`. A model that refuses a level gets the question again without one.
     enum Effort: String, CaseIterable, Identifiable {
-        case minimal = "MINIMAL", low = "LOW", medium = "MEDIUM", high = "HIGH"
+        case minimal = "MINIMAL", low = "LOW", medium = "MEDIUM", high = "HIGH", xhigh = "XHIGH"
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -29,8 +40,26 @@ import UIKit
             case .low: "Low"
             case .medium: "Medium"
             case .high: "High"
+            case .xhigh: "Extra high"
             }
         }
+    }
+
+    /// The levels a model takes (aistudio.google.com/docs/thinking): Hydrogen low to extra high, 3.8 Flash no minimal.
+    static func efforts(_ model: String) -> [Effort] {
+        switch model {
+        case "gemini-4-hydrogen": [.low, .medium, .high, .xhigh]
+        case "gemini-3.8-flash": [.low, .medium, .high]
+        default: [.minimal, .low, .medium, .high]
+        }
+    }
+
+    /// `e`, or the nearest level `model` takes.
+    static func fit(_ e: Effort, _ model: String) -> Effort {
+        let ok = efforts(model), all = Effort.allCases
+        if ok.contains(e) { return e }
+        let i = all.firstIndex(of: e)!
+        return ok.min { abs(all.firstIndex(of: $0)! - i) < abs(all.firstIndex(of: $1)! - i) } ?? e
     }
 
     var status: String?
@@ -47,40 +76,29 @@ import UIKit
     /// the conversation answers go to (nil: the watch's New chat, made on its first question)
     private var current: UInt8?
 
-    /// The watch's … menu: a few prompts, then the model and the thinking effort (each opens a picker).
+    /// The watch's … menu: the model and the thinking effort (each opens a picker), nothing else.
     private func quick() -> [Data] {
-        ChatsProto.quick(Array(GeminiProto.prompts.prefix(4)) + ["\u{2022} Model: \(Self.short(model))", "\u{2022} Thinking: \(effort.title)"])
+        ChatsProto.quick(["\u{2022} Model: \(Self.short(model))", "\u{2022} Thinking: \(effort.title)"])
     }
 
     /// A model's name as the watch's rows fit it.
-    private static func short(_ m: String) -> String { m.hasPrefix("gemini-") ? String(m.dropFirst(7)) : m }
+    static func short(_ m: String) -> String {
+        free.first { $0.id == m }?.name ?? (m.hasPrefix("gemini-") ? String(m.dropFirst(7)) : m)
+    }
 
-    /// A picker open on the watch (from its … menu): which, and the page of models shown.
+    /// A picker open on the watch (from its … menu): which.
     private enum Pick { case model, effort }
     private var picking: Pick?
-    private var pickPage = 0
-    /// Rows a page of models shows (with the More row: the watch's 12); More's id.
-    private static let perPage = 11, more: UInt8 = 251
-
-    /// The models to pick from: the key's, else the one in use.
-    private var choices: [String] { models.contains(model) ? models : [model] + models }
 
     private func sendPick() async {
         var rows: [ChatsProto.Row] = []
         switch picking {
         case .model?:
-            if models.isEmpty { await loadModels() }
-            let all = choices, pages = max(1, (all.count + Self.perPage - 1) / Self.perPage)
-            if pickPage >= pages { pickPage = 0 }
-            for (k, m) in all.dropFirst(pickPage * Self.perPage).prefix(Self.perPage).enumerated() {
-                rows.append(.init(id: UInt8(2 + k), name: Self.short(m), preview: m == model ? "In use" : m))
-            }
-            if pages > 1 {
-                rows.append(.init(id: Self.more, name: pickPage + 1 < pages ? "More\u{2026}" : "Back to the start",
-                                  preview: "Page \(pickPage + 1) of \(pages)"))
+            for (k, m) in models.enumerated() {
+                rows.append(.init(id: UInt8(2 + k), name: Self.short(m), preview: m == model ? "In use" : "Free"))
             }
         case .effort?:
-            for (k, e) in Effort.allCases.enumerated() {
+            for (k, e) in Self.efforts(model).enumerated() {
                 rows.append(.init(id: UInt8(2 + k), name: e.title, preview: e == effort ? "In use" : "Thinking"))
             }
         case nil: return
@@ -90,18 +108,13 @@ import UIKit
 
     /// A picker's row tapped: the choice kept, and the watch back in the conversation.
     private func picked(_ p: Pick, _ id: UInt8) {
-        if id == Self.more {
-            pickPage += 1
-            Task { await sendPick() }
-            return
-        }
         let k = Int(id) - 2
         switch p {
         case .model:
-            let all = choices, i = pickPage * Self.perPage + k
-            if all.indices.contains(i) { model = all[i] }
+            if models.indices.contains(k) { model = models[k] }
         case .effort:
-            if Effort.allCases.indices.contains(k) { effort = Effort.allCases[k] }
+            let ok = Self.efforts(model)
+            if ok.indices.contains(k) { effort = ok[k] }
         }
         picking = nil
         if let id = current, let c = convos.first(where: { $0.id == id }) { send(chat(c) + quick()) }
@@ -121,7 +134,6 @@ import UIKit
             else { send([ChatsProto.open(Self.newChat, title: "Gemini")]) }
         case .send(_, let text) where text.hasPrefix("\u{2022} Model") || text.hasPrefix("\u{2022} Thinking"):
             picking = text.hasPrefix("\u{2022} Model") ? .model : .effort
-            pickPage = 0
             Task { await sendPick() }
         case .send(let id, let text):
             // the watch asks again when it heard nothing for a while: the same question still being answered is kept
@@ -225,24 +237,6 @@ import UIKit
             status = error.localizedDescription
             try? await Hub.shared.send(Self.app, s.feed(" (error: \(error.localizedDescription))"))
         }
-    }
-
-    /// The models the key may use that answer with `generateContent`, newest names first.
-    func loadModels() async {
-        guard !Secrets.geminiKey.isEmpty else { return }
-        var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")!)
-        req.timeoutInterval = 15
-        req.setValue(Secrets.geminiKey, forHTTPHeaderField: "x-goog-api-key")
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["models"] as? [[String: Any]]
-        else { return }
-        let names = list.compactMap { m -> String? in
-            guard let name = (m["name"] as? String)?.replacingOccurrences(of: "models/", with: ""),
-                  !name.contains("embedding"), !name.contains("aqa"), !name.contains("tts"), !name.contains("image"),
-                  (m["supportedGenerationMethods"] as? [String])?.contains("generateContent") == true else { return nil }
-            return name
-        }
-        models = names.sorted { $0.localizedStandardCompare($1) == .orderedDescending }
     }
 
     private func request(_ turns: [Turn], quick: Bool) -> URLRequest {

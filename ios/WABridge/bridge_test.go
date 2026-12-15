@@ -39,6 +39,34 @@ func TestOpenAndStore(t *testing.T) {
 	}
 }
 
+func TestGapSitsBetween(t *testing.T) {
+	if err := Open(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	jid := "3@s.whatsapp.net"
+	own.add(msg{jid: jid, id: "old", text: "yesterday", ts: now.Add(-30 * time.Hour)}, false)
+	// two messages of the night left out by one catch-up: one marker, at the newer
+	own.gap(jid, 100, now.Add(-10*time.Hour))
+	own.gap(jid, 100, now.Add(-9*time.Hour))
+	own.add(msg{jid: jid, id: "new", text: "morning", ts: now.Add(-time.Hour)}, true)
+	m := Messages(jid)
+	if strings.Count(m, gapText) != 1 || !(strings.Index(m, "yesterday") < strings.Index(m, gapText) && strings.Index(m, gapText) < strings.Index(m, "morning")) {
+		t.Fatal(m)
+	}
+	if _, _, _, _, ok := own.quoted(jid, "gap-100"); ok {
+		t.Fatal("a gap is never quoted")
+	}
+	if c := Chats(); !strings.Contains(c, `"preview":"morning"`) {
+		t.Fatal(c)
+	}
+	// only a gap after the last kept message: the list says so
+	own.gap("4@s.whatsapp.net", 100, now.Add(-8*time.Hour))
+	if c := Chats(); !strings.Contains(c, `"preview":"`+gapText+`"`) {
+		t.Fatal(c)
+	}
+}
+
 func TestStaleOnlyWhileCatchingUp(t *testing.T) {
 	mu.Lock()
 	synced = false

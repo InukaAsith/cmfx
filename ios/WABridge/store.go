@@ -2,6 +2,7 @@ package wabridge
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -185,6 +186,20 @@ func (s *store) remove(jid, id string) {
 	}
 }
 
+// gap: messages of jid up to ts left out by the offline catch-up `catch` (its start, unix seconds): one marker for
+// the catch-up, at the newest message left out, so it sits between what was kept before and what comes after. The
+// chat goes where that message puts it in the list, its preview the note.
+func (s *store) gap(jid string, catch int64, ts time.Time) {
+	id := fmt.Sprintf("gap-%d", catch)
+	s.db.Exec(`INSERT INTO msgs (jid, id, from_me, kind, text, ts) VALUES (?, ?, 0, ?, ?, ?)
+		ON CONFLICT (jid, id) DO UPDATE SET ts = MAX(msgs.ts, excluded.ts)`, jid, id, kindGap, gapText, ts.Unix())
+	s.db.Exec(`INSERT INTO chats (jid, preview, ts) VALUES (?, ?, ?) ON CONFLICT (jid) DO UPDATE SET
+		preview = CASE WHEN excluded.ts >= chats.ts THEN excluded.preview ELSE chats.preview END,
+		ts = MAX(chats.ts, excluded.ts)`, jid, gapText, ts.Unix())
+	s.db.Exec(`DELETE FROM msgs WHERE jid = ? AND id NOT IN
+		(SELECT id FROM msgs WHERE jid = ? ORDER BY ts DESC, rowid DESC LIMIT ?)`, jid, jid, keep)
+}
+
 // sentAt: a message's time (unix seconds), 0 unknown.
 func (s *store) sentAt(jid, id string) (ts int64) {
 	s.db.QueryRow(`SELECT ts FROM msgs WHERE jid = ? AND id = ?`, jid, id).Scan(&ts)
@@ -193,7 +208,7 @@ func (s *store) sentAt(jid, id string) (ts int64) {
 
 // quoted: a message's text, whether ours, and its sender (groups), for a reply or a reaction.
 func (s *store) quoted(jid, id string) (text string, kind int, fromMe bool, sender string, ok bool) {
-	ok = s.db.QueryRow(`SELECT text, kind, from_me, sender FROM msgs WHERE jid = ? AND id = ?`, jid, id).
+	ok = s.db.QueryRow(`SELECT text, kind, from_me, sender FROM msgs WHERE jid = ? AND id = ? AND kind != 6`, jid, id).
 		Scan(&text, &kind, &fromMe, &sender) == nil
 	return
 }

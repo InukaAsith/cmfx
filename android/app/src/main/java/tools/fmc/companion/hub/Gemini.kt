@@ -37,20 +37,40 @@ object Secrets {
 
 object Gemini : WatchService {
     override val app = "Gemini"
-    const val defaultModel = "gemini-3.5-flash-lite"
-    val efforts = listOf("MINIMAL" to "Minimal", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High")
+    /** The free tier's models (aistudio.google.com/docs/pricing, December 2026), best first: id to the watch's name. */
+    val free = listOf("gemini-4-hydrogen" to "4 Hydrogen", "gemini-3.8-flash" to "3.8 Flash",
+        "gemini-3.6-flash" to "3.6 Flash", "gemini-3.5-flash-lite" to "3.5 Flash-Lite")
+    /** The defaults: the newest free Flash, thinking a little. */
+    const val defaultModel = "gemini-3.8-flash"
+    const val defaultEffort = "LOW"
+    /** Every thinkingLevel, low to high. */
+    private val allEfforts = listOf("MINIMAL" to "Minimal", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High", "XHIGH" to "Extra high")
+    /** The levels a model takes (aistudio.google.com/docs/thinking): Hydrogen low to extra high, 3.8 Flash no minimal. */
+    fun efforts(m: String = model): List<Pair<String, String>> = when (m) {
+        "gemini-4-hydrogen" -> allEfforts.drop(1)
+        "gemini-3.8-flash" -> allEfforts.subList(1, 4)
+        else -> allEfforts.take(4)
+    }
+    /** `e`, or the nearest level `m` takes. */
+    private fun fit(e: String, m: String): String {
+        val ok = efforts(m).map { it.first }
+        if (e in ok) return e
+        val i = allEfforts.indexOfFirst { it.first == e }.coerceAtLeast(0)
+        return ok.minByOrNull { v -> kotlin.math.abs(allEfforts.indexOfFirst { it.first == v } - i) } ?: e
+    }
+    val models: List<String> get() = free.map { it.first }
     private const val NEW_CHAT = 1
     private const val KEEP = 3
 
     private fun prefs() = Hub.context.getSharedPreferences("gemini", Context.MODE_PRIVATE)
+    /** A model no longer on the free tier goes back to the default; an effort the model does not take moves to the nearest. */
     var model: String
-        get() = prefs().getString("model", defaultModel)!!
-        set(v) = prefs().edit().putString("model", v).apply()
+        get() = prefs().getString("model", defaultModel)!!.takeIf { m -> free.any { it.first == m } } ?: defaultModel
+        set(v) = prefs().edit().putString("model", v).putString("effort", fit(effort, v)).apply()
     var effort: String
-        get() = prefs().getString("effort", "MINIMAL")!!
+        get() = fit(prefs().getString("effort", defaultEffort)!!, model)
         set(v) = prefs().edit().putString("effort", v).apply()
 
-    @Volatile var models: List<String> = emptyList(); private set
     @Volatile var status: String? = null; private set
 
     private val one = Dispatchers.Default.limitedParallelism(1)
@@ -96,7 +116,6 @@ object Gemini : WatchService {
                     // the … menu's model and thinking: a picker
                     if (ask.text.startsWith("\u2022 Model") || ask.text.startsWith("\u2022 Thinking")) {
                         picking = if (ask.text.startsWith("\u2022 Model")) Pick.MODEL else Pick.EFFORT
-                        pickPage = 0
                         return@launch sendPick()
                     }
                     // the watch asks again when it heard nothing for a while: the same question still answering is kept
@@ -119,39 +138,24 @@ object Gemini : WatchService {
 
     private suspend fun send(msgs: List<ByteArray>) { runCatching { Hub.send(app, msgs) } }
 
-    /** The watch's … menu: a few prompts, then the model and the thinking effort (each opens a picker). */
-    private fun quick(): List<ByteArray> = ChatsProto.quick(GeminiProto.prompts.take(4) +
-        listOf("\u2022 Model: ${short(model)}", "\u2022 Thinking: ${efforts.firstOrNull { it.first == effort }?.second ?: effort}"))
+    /** The watch's … menu: the model and the thinking effort (each opens a picker), nothing else. */
+    private fun quick(): List<ByteArray> = ChatsProto.quick(
+        listOf("\u2022 Model: ${short(model)}", "\u2022 Thinking: ${efforts().firstOrNull { it.first == effort }?.second ?: effort}"))
 
     /** A model's name as the watch's rows fit it. */
-    private fun short(m: String) = m.removePrefix("gemini-")
+    fun short(m: String) = free.firstOrNull { it.first == m }?.second ?: m.removePrefix("gemini-")
 
-    /** A picker open on the watch (from its … menu): which, and the page of models shown. */
+    /** A picker open on the watch (from its … menu): which. */
     private enum class Pick { MODEL, EFFORT }
     private var picking: Pick? = null
-    private var pickPage = 0
-    /** Rows a page of models shows (with the More row: the watch's 12); More's id. */
-    private const val PER_PAGE = 11
-    private const val MORE = 251
-
-    /** The models to pick from: the key's, else the one in use. */
-    private val choices get() = if (model in models) models else listOf(model) + models
 
     private suspend fun sendPick() {
         val rows = mutableListOf<ChatsProto.Row>()
         when (picking) {
-            Pick.MODEL -> {
-                if (models.isEmpty()) loadModels()
-                val all = choices
-                val pages = maxOf(1, (all.size + PER_PAGE - 1) / PER_PAGE)
-                if (pickPage >= pages) pickPage = 0
-                all.drop(pickPage * PER_PAGE).take(PER_PAGE).forEachIndexed { k, m ->
-                    rows += ChatsProto.Row(2 + k, name = short(m), preview = if (m == model) "In use" else m)
-                }
-                if (pages > 1) rows += ChatsProto.Row(MORE, name = if (pickPage + 1 < pages) "More\u2026" else "Back to the start",
-                    preview = "Page ${pickPage + 1} of $pages")
+            Pick.MODEL -> models.forEachIndexed { k, m ->
+                rows += ChatsProto.Row(2 + k, name = short(m), preview = if (m == model) "In use" else "Free")
             }
-            Pick.EFFORT -> efforts.forEachIndexed { k, (v, t) ->
+            Pick.EFFORT -> efforts().forEachIndexed { k, (v, t) ->
                 rows += ChatsProto.Row(2 + k, name = t, preview = if (v == effort) "In use" else "Thinking")
             }
             null -> return
@@ -161,11 +165,10 @@ object Gemini : WatchService {
 
     /** A picker's row tapped: the choice kept, and the watch back in the conversation. */
     private suspend fun picked(p: Pick, id: Int) {
-        if (id == MORE) { pickPage++; return sendPick() }
         val k = id - 2
         when (p) {
-            Pick.MODEL -> choices.getOrNull(pickPage * PER_PAGE + k)?.let { model = it }
-            Pick.EFFORT -> efforts.getOrNull(k)?.let { effort = it.first }
+            Pick.MODEL -> models.getOrNull(k)?.let { model = it }
+            Pick.EFFORT -> efforts().getOrNull(k)?.let { effort = it.first }
         }
         picking = null
         val c = current?.let { cid -> convos.firstOrNull { it.id == cid } }
@@ -270,24 +273,6 @@ object Gemini : WatchService {
                     "Gemini $code: ${msg ?: "the key was refused"}"
                 }
             }.getOrElse { it.message }
-        }
-    }
-
-    /** The models the key may use that answer with generateContent, newest names first. */
-    suspend fun loadModels() {
-        if (Secrets.geminiKey.isEmpty()) return
-        models = withContext(Dispatchers.IO) {
-            runCatching {
-                val c = URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").openConnection() as HttpURLConnection
-                c.setRequestProperty("x-goog-api-key", Secrets.geminiKey)
-                val a = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("models")
-                (0 until a.length()).mapNotNull { i ->
-                    val m = a.getJSONObject(i)
-                    val name = m.optString("name").removePrefix("models/")
-                    val methods = m.optJSONArray("supportedGenerationMethods")?.let { ms -> (0 until ms.length()).map { ms.getString(it) } }.orEmpty()
-                    name.takeIf { it.isNotEmpty() && "embedding" !in it && "aqa" !in it && "tts" !in it && "image" !in it && "generateContent" in methods }
-                }.sortedDescending()
-            }.getOrDefault(emptyList())
         }
     }
 }

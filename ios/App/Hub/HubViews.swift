@@ -262,7 +262,7 @@ struct GeminiPage: View {
     var body: some View {
         PageScroll(title: "Gemini") {
             VStack(alignment: .leading, spacing: 14) {
-                CardHeader(symbol: "sparkles", color: .blue, title: "Gemini on the watch", detail: "Model \(g.model)")
+                CardHeader(symbol: "sparkles", color: .blue, title: "Gemini on the watch", detail: "Gemini \(GeminiService.short(g.model))")
                 SecureField(Secrets.geminiBuilt ? "Built in (type to replace)" : "Gemini API key", text: $key)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onChange(of: key) { Secrets.geminiKey = $1.trimmingCharacters(in: .whitespaces) }
@@ -275,20 +275,19 @@ struct GeminiPage: View {
             .glassCard()
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Model", selection: $g.model) {
-                    ForEach(Array(Set(g.models + [g.model, GeminiService.defaultModel])).sorted {
-                        $0.localizedStandardCompare($1) == .orderedDescending
-                    }, id: \.self) { m in
-                        Text(m == GeminiService.defaultModel ? "\(m) (default)" : m).tag(m)
+                    ForEach(g.models, id: \.self) { m in
+                        let name = "Gemini \(GeminiService.short(m))"
+                        Text(m == GeminiService.defaultModel ? "\(name) (default)" : name).tag(m)
                     }
                 }
                 .pickerStyle(.navigationLink)
                 Divider().overlay(TDColor.line)
                 Picker("Thinking", selection: $g.effort) {
-                    ForEach(GeminiService.Effort.allCases) { e in
+                    ForEach(GeminiService.efforts(g.model)) { e in
                         Text(e == GeminiService.defaultEffort ? "\(e.title) (default)" : e.title).tag(e)
                     }
                 }
-                Text("More thinking answers harder questions, but the first words take longer to reach the watch. Models without a thinking setting ignore it.")
+                Text("More thinking answers harder questions, but the first words take longer to reach the watch. Only the free tier's models are listed; each offers the levels it takes.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if g.model != GeminiService.defaultModel || g.effort != GeminiService.defaultEffort {
                     Button("Back to the defaults") {
@@ -299,7 +298,6 @@ struct GeminiPage: View {
                 }
             }
             .glassCard()
-            .task(id: key) { await g.loadModels() }
         }
     }
 }

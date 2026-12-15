@@ -305,6 +305,23 @@ object AtlasScene {
         return s
     }
 
+    /** The places of interest a scene keeps: the best [perCell] (rank, then name and place) in each [cell] m square of
+     *  the frame, the same ones whatever the scene's centre, so scenes round different centres agree where they overlap
+     *  (a place seen at a scene's edge is still there when a drag brings the next one); each once (tiles overlap).
+     *  Best first: the watch places them in this order. iOS: AtlasScene.pois. */
+    fun pois(items: List<Item>, cell: Double = 400.0, perCell: Int = 2): List<Item> {
+        val better = compareBy<Item>({ it.rank }, { it.name }, { it.pts[0].first }, { it.pts[0].second })
+        val seen = HashSet<String>()
+        val cells = LinkedHashMap<Long, MutableList<Item>>()
+        for (it in items) {
+            val p = it.pts[0]
+            if (!seen.add("${it.name}|${Math.round(p.first / 20)}|${Math.round(p.second / 20)}")) continue
+            val key = (Math.floor(p.first / cell).toLong() shl 32) or (Math.floor(p.second / cell).toLong() and 0xFFFF_FFFFL)
+            cells.getOrPut(key) { mutableListOf() }.add(it)
+        }
+        return cells.values.flatMap { it.sortedWith(better).take(perCell) }.sortedWith(better)
+    }
+
     fun build(items: List<Item>, extra: List<Item> = emptyList(), cap: Int = AtlasScene.cap, tol: Double = 1.0): Pair<ByteArray, Boolean> {
         fun isPOI(c: Int) = c == poi || c >= food
         val tiers = listOf(
@@ -315,7 +332,7 @@ object AtlasScene {
             items.filter { it.kind == Kind.AREA && it.cls == park },
             items.filter { it.kind == Kind.LINE && it.cls == minor },
             items.filter { it.kind == Kind.CARRIER && it.cls <= tertiary },
-            items.filter { it.kind == Kind.LABEL && isPOI(it.cls) }.sortedBy { it.rank }.take(48),
+            pois(items.filter { it.kind == Kind.LABEL && isPOI(it.cls) }),
             items.filter { it.kind == Kind.CARRIER && it.cls == minor },
             items.filter { it.kind == Kind.LINE && it.cls == waterway },
             items.filter { it.kind == Kind.LINE && it.cls == path },

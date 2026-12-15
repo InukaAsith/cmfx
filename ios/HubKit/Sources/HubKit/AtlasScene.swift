@@ -381,6 +381,25 @@ public enum AtlasScene {
         return s
     }
 
+    /// The places of interest a scene keeps: the best `perCell` (rank, then name and place) in each `cell` m square of
+    /// the frame, the same ones whatever the scene's centre, so scenes round different centres agree where they overlap
+    /// (a place seen at a scene's edge is still there when a drag brings the next one); each once (tiles overlap).
+    /// Best first: the watch places them in this order.
+    static func pois(_ items: [Item], cell: Double = 400, perCell: Int = 2) -> [Item] {
+        func better(_ a: Item, _ b: Item) -> Bool {
+            if a.rank != b.rank { return a.rank < b.rank }
+            if a.name != b.name { return a.name < b.name }
+            return a.pts[0].0 != b.pts[0].0 ? a.pts[0].0 < b.pts[0].0 : a.pts[0].1 < b.pts[0].1
+        }
+        var seen = Set<String>(), cells: [Int64: [Item]] = [:]
+        for it in items {
+            let p = it.pts[0]
+            guard seen.insert("\(it.name)|\(Int((p.0 / 20).rounded()))|\(Int((p.1 / 20).rounded()))").inserted else { continue }
+            cells[Int64((p.0 / cell).rounded(.down)) << 32 | Int64(Int32((p.1 / cell).rounded(.down))) & 0xFFFF_FFFF, default: []].append(it)
+        }
+        return cells.values.flatMap { $0.sorted(by: better).prefix(perCell) }.sorted(by: better)
+    }
+
     /// The scene's bytes, most important first, as much as fits `cap`; `full`: something was left out.
     /// `tol`: simplification × this (a coarse level of Offline Maps' pack keeps fewer points).
     static func build(_ items: [Item], extra: [Item] = [], cap: Int = cap, tol scale: Double = 1) -> (data: Data, full: Bool) {
@@ -394,7 +413,7 @@ public enum AtlasScene {
             items.filter { $0.kind == .area && $0.cls == park },
             items.filter { $0.kind == .line && $0.cls == minor },
             items.filter { $0.kind == .carrier && $0.cls <= tertiary },
-            Array(items.filter { $0.kind == .label && isPOI($0.cls) }.sorted { $0.rank < $1.rank }.prefix(48)),
+            pois(items.filter { $0.kind == .label && isPOI($0.cls) }),
             items.filter { $0.kind == .carrier && $0.cls == minor },
             items.filter { $0.kind == .line && $0.cls == waterway },
             items.filter { $0.kind == .line && $0.cls == path },

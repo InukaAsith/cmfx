@@ -409,7 +409,7 @@ private fun LazyListScope.geminiPage() {
         var key by remember { mutableStateOf(if (Secrets.geminiBuilt) "" else Secrets.geminiKey) }
         Card {
             Body {
-                Head(Ico.sparkle, Color(0xFF0A84FF), "Gemini on the watch", "Model ${Gemini.model}")
+                Head(Ico.sparkle, Color(0xFF0A84FF), "Gemini on the watch", "Gemini ${Gemini.short(Gemini.model)}")
                 Field(key, if (Secrets.geminiBuilt) "Built in (type to replace)" else "Gemini API key", secret = true) {
                     key = it; Secrets.geminiKey = it.trim()
                 }
@@ -418,33 +418,32 @@ private fun LazyListScope.geminiPage() {
                 Small(Gemini.status)
             }
         }
-        LaunchedEffect(key) { Gemini.loadModels() }
     }
     item {
         ticking()
         var model by remember { mutableStateOf(Gemini.model) }
         var effort by remember { mutableStateOf(Gemini.effort) }
         var picking by remember { mutableStateOf(false) }
-        val models = (Gemini.models + model + Gemini.defaultModel).toSet().sortedDescending()
+        fun named(m: String) = "Gemini ${Gemini.short(m)}" + if (m == Gemini.defaultModel) " (default)" else ""
         Card {
-            CRow("Model", if (model == Gemini.defaultModel) "$model (default)" else model, first = true, onClick = { picking = !picking })
-            if (picking) models.forEach { m ->
-                CRow(if (m == Gemini.defaultModel) "$m (default)" else m, onClick = { model = m; Gemini.model = m; picking = false }) {
+            CRow("Model", named(model), first = true, onClick = { picking = !picking })
+            if (picking) Gemini.models.forEach { m ->
+                CRow(named(m), onClick = { model = m; Gemini.model = m; effort = Gemini.effort; picking = false }) {
                     if (m == model) androidx.compose.material3.Icon(Ico.check, null, tint = pal.accent)
                 }
             }
-            CRow("Thinking", "More thinking answers harder questions, but the first words take longer to reach the watch. Models without a thinking setting ignore it.")
+            CRow("Thinking", "More thinking answers harder questions, but the first words take longer to reach the watch. Only the free tier's models are listed; each offers the levels it takes.")
             Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Gemini.efforts.forEach { (v, t) ->
+                Gemini.efforts(model).forEach { (v, t) ->
                     val on = v == effort
-                    Text(if (v == "MINIMAL") "$t •" else t, color = if (on) pal.text else pal.muted, fontSize = 13.sp,
+                    Text(if (v == Gemini.defaultEffort) "$t •" else t, color = if (on) pal.text else pal.muted, fontSize = 13.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) pal.chip else Color.Transparent)
                             .clickable { effort = v; Gemini.effort = v }.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
-            if (model != Gemini.defaultModel || effort != "MINIMAL") CRow("Back to the defaults", onClick = {
-                model = Gemini.defaultModel; effort = "MINIMAL"; Gemini.model = model; Gemini.effort = effort
+            if (model != Gemini.defaultModel || effort != Gemini.defaultEffort) CRow("Back to the defaults", onClick = {
+                model = Gemini.defaultModel; effort = Gemini.defaultEffort; Gemini.model = model; Gemini.effort = effort
             })
         }
     }
